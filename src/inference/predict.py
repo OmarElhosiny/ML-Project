@@ -61,9 +61,13 @@ def prepare_booking(booking):
     df = pd.DataFrame([{col: booking[col] for col in SET_A_FEATURES}])
 
     # Same rules as clean_data
+    df["Country"] = df["Country"].fillna("Unknown")
+    for col in df.select_dtypes(exclude="number").columns:
+        if col != "Agent":
+            df[col] = df[col].astype(str).str.strip()
+
     df["Agent"] = df["Agent"].map(_clean_agent)
     df["Children"] = pd.to_numeric(df["Children"], errors="coerce").fillna(0)
-    df["Country"] = df["Country"].fillna("Unknown")
 
     return df
 
