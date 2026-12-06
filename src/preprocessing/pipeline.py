@@ -6,6 +6,9 @@ from src.data.load import load_raw_data
 def clean_data(df, task="shared"):
     df = df.copy()
 
+    for col in df.select_dtypes(include=["object", "string"]).columns:
+        df[col] = df[col].str.strip()
+
   
     df["Children"] = df["Children"].fillna(0)
     df["Country"] = df["Country"].fillna("Unknown")
