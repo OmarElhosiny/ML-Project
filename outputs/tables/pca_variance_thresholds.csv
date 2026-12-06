@@ -1,0 +1,5 @@
+variance_threshold,n_components,total_preprocessed_features,reduction_pct
+0.8,14,401,96.51
+0.9,25,401,93.77
+0.95,36,401,91.02
+0.99,78,401,80.55
