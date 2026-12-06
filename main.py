@@ -79,6 +79,14 @@ def run_prediction(config, args):
         label = "Canceled" if probability >= 0.5 else "Not canceled"
         print(f"Cancellation probability: {probability:.2%} ({label})")
 
+def run_dimred(config, args):
+    """Run PCA and LDA experiments (with/without PCA, Original vs PCA vs LDA)."""
+    from src.dimred.pca import run_pca_experiments
+    from src.dimred.lda import run_lda_experiments
+
+    run_pca_experiments(config)
+    run_lda_experiments(config)
+
 
 def main():
     parser = argparse.ArgumentParser(description="City Hotel (H2) ML Project CLI")
@@ -97,6 +105,7 @@ def main():
 
     sub.add_parser("cluster", help="Run clustering algorithms")
     sub.add_parser("evaluate", help="Build comparison tables")
+    sub.add_parser("dimred", help="Run PCA and LDA experiments")
 
     predict = sub.add_parser("predict", help="Predict for one booking")
     predict.add_argument("--task", choices=["regression", "classification"],
@@ -115,6 +124,7 @@ def main():
         "cluster": run_clustering,
         "evaluate": run_evaluation,
         "predict": run_prediction,
+        "dimred": run_dimred,
     }
     commands[args.command](config, args)
 
