@@ -164,15 +164,50 @@ def analyze_clusters(k=2, feature_set="experiment3"):
     df["TotalNights"] = df["StaysInWeekendNights"] + df["StaysInWeekNights"]
 
     print(f"\nCluster Analysis for K = {k}")
+
+    counts = df["Cluster"].value_counts().sort_index()
+
     print("\nNumber of Bookings in Each Cluster:")
-    print(df["Cluster"].value_counts().sort_index())
+    print(counts)
 
     print("\nAverage Features by Cluster:")
+
     summary = df.groupby("Cluster")[
         ["LeadTime", "ADR", "TotalGuests", "TotalNights"]
     ].mean()
 
     print(summary.round(2))
+
+    if k == 6 and feature_set == "experiment3":
+
+        profiles = summary.copy()
+
+        profiles.insert(0, "Bookings", counts)
+        profiles.insert(1, "Percentage", counts / len(df) * 100)
+
+        cluster_names = {
+            0: "Standard Short-Stay Guests",
+            1: "Long-Stay Guests",
+            2: "Larger High-Rate Groups",
+            3: "Solo Short-Stay Guests",
+            4: "Early Bookers",
+            5: "Premium-Rate Guests"
+        }
+
+        profiles["Cluster_Profile"] = profiles.index.map(cluster_names)
+
+        output_dir = Path("outputs/tables")
+        output_dir.mkdir(parents=True, exist_ok=True)
+
+        profiles.round(2).to_csv(
+            output_dir / "kmeans_cluster_profiles.csv"
+        )
+
+        print("\nCluster Profiles:")
+        print(profiles.round(2).to_string())
+
+        print("\nCluster profiles saved successfully!")
+
     return df, summary
 
 
@@ -260,6 +295,35 @@ def test_saved_kmeans():
     print("\nPredicted Clusters:")
     for i in range(len(predictions)):
         print(f"Booking {i + 1}: Cluster {predictions[i]}")
+
+def compare_baseline_optimized():
+    import pandas as pd
+
+    results = pd.read_csv(
+        "outputs/tables/kmeans_evaluation_experiment3.csv"
+    )
+
+    comparison = results[results["K"].isin([3, 6])].copy()
+
+    comparison.insert(
+        0, "Model",
+        comparison["K"].map({
+            3: "Baseline",
+            6: "Optimized"
+        })
+    )
+
+    comparison = comparison[
+        ["Model", "K", "Silhouette", "Davies_Bouldin"]
+    ]
+
+    comparison.to_csv(
+        "outputs/tables/kmeans_baseline_vs_optimized.csv",
+        index=False
+    )
+
+    print(comparison.to_string(index=False))
+
 
 if __name__ == "__main__":
     analyze_clusters(k=6, feature_set="experiment3")

@@ -1,0 +1,7 @@
+Cluster,Bookings,Percentage,LeadTime,ADR,TotalGuests,TotalNights,Cluster_Profile
+0,20680,38.99,46.55,96.57,2.02,2.77,Standard Short-Stay Guests
+1,3522,6.64,92.96,105.43,2.0,8.03,Long-Stay Guests
+2,4350,8.2,80.02,159.45,3.38,3.11,Larger High-Rate Groups
+3,8970,16.91,32.36,93.17,1.01,2.18,Solo Short-Stay Guests
+4,7873,14.84,221.71,99.34,1.96,3.29,Early Bookers
+5,7647,14.42,60.89,162.49,2.52,2.99,Premium-Rate Guests
