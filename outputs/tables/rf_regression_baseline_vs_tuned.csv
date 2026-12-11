@@ -1,0 +1,3 @@
+model,configuration,protocol_id,cv_RMSE_mean,cv_RMSE_std
+Random Forest Regressor,baseline,dev_cv5,15.156581111568258,0.4625843084106569
+Random Forest Regressor,tuned,dev_cv5,14.793049696531744,0.49550633363068464

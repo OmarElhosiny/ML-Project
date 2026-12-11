@@ -71,5 +71,96 @@ def train_rf_regression(config):
     return model, results
 
 
+# ===== Tuning (shared protocol: src/evaluation/tuning.py) =====
+
+PROTOCOL_ID = "dev_cv5"  # must match the rest of the team
+
+RF_REG_SEARCH_SPACE = {
+    "regressor__n_estimators": [100, 200],
+    "regressor__max_depth": [None, 20, 30],
+    "regressor__min_samples_split": [2, 5],
+    "regressor__min_samples_leaf": [1, 2],
+    "regressor__max_features": ["sqrt", 0.3, 0.5],
+}
+
+
+def tune_rf_regression(config, n_iter=8, n_jobs=4):
+    """Baseline CV and tuned CV on the development set with the shared protocol."""
+    from sklearn.model_selection import KFold, cross_val_score
+
+    from src.evaluation.tuning import tune_model
+
+    df = clean_data(load_raw_data(), task="regression")
+    X = df[SET_A_FEATURES].copy()
+    y = df["ADR"].copy()
+
+    # Test set stays untouched
+    X_dev, X_test, y_dev, y_test = split_data(X, y)
+
+    def make_pipeline():
+        return Pipeline([
+            ("preprocessor", create_preprocessor(X_dev)),
+            ("regressor", RandomForestRegressor(
+                random_state=config["random_state"], n_jobs=n_jobs
+            )),
+        ])
+
+    # Baseline with the same CV protocol as the tuning
+    cv = KFold(
+        n_splits=config["cv_folds"],
+        shuffle=True,
+        random_state=config["random_state"],
+    )
+    print("Baseline Random Forest Regressor: 5-fold CV on the development set...")
+    baseline_rmse = -cross_val_score(
+        make_pipeline(), X_dev, y_dev,
+        cv=cv, scoring="neg_root_mean_squared_error", n_jobs=1,
+    )
+    print(f"Baseline CV RMSE: {baseline_rmse.mean():.4f} ± {baseline_rmse.std():.4f}")
+
+    # Tuning
+    model, summary = tune_model(
+        pipeline=make_pipeline(),
+        param_distributions=RF_REG_SEARCH_SPACE,
+        X_dev=X_dev,
+        y_dev=y_dev,
+        task="regression",
+        model_name="rf",
+        config=config,
+        protocol_id=PROTOCOL_ID,
+        n_iter=n_iter,
+    )
+
+    comparison = pd.DataFrame([
+        {
+            "model": "Random Forest Regressor",
+            "configuration": "baseline",
+            "protocol_id": PROTOCOL_ID,
+            "cv_RMSE_mean": baseline_rmse.mean(),
+            "cv_RMSE_std": baseline_rmse.std(),
+        },
+        {
+            "model": "Random Forest Regressor",
+            "configuration": "tuned",
+            "protocol_id": PROTOCOL_ID,
+            "cv_RMSE_mean": summary["cv_mean"].iloc[0],
+            "cv_RMSE_std": summary["cv_std"].iloc[0],
+        },
+    ])
+
+    output_path = PROJECT_ROOT / config["tables_dir"] / "rf_regression_baseline_vs_tuned.csv"
+    comparison.to_csv(output_path, index=False)
+
+    print("\n" + comparison.round(4).to_string(index=False))
+    print(f"Saved: {output_path}")
+
+    return model, comparison
+
+
 if __name__ == "__main__":
-    train_rf_regression(load_config())
+    import sys
+
+    if "--tune" in sys.argv:
+        tune_rf_regression(load_config())
+    else:
+        train_rf_regression(load_config())
