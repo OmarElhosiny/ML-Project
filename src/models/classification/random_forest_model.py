@@ -98,5 +98,97 @@ def train_rf_classification(config):
     return model, results
 
 
+# ===== Tuning (shared protocol: src/evaluation/tuning.py) =====
+
+PROTOCOL_ID = "dev_cv5"  # must match the rest of the team
+
+RF_CLS_SEARCH_SPACE = {
+    "classifier__n_estimators": [100, 200],
+    "classifier__max_depth": [None, 20, 30],
+    "classifier__min_samples_split": [2, 5],
+    "classifier__min_samples_leaf": [1, 2],
+    "classifier__max_features": ["sqrt", 0.3, 0.5],
+    "classifier__class_weight": [None, "balanced", "balanced_subsample"],
+}
+
+
+def tune_rf_classification(config, n_iter=8, n_jobs=4):
+    """Baseline CV and tuned CV on the development set with the shared protocol."""
+    from sklearn.model_selection import StratifiedKFold, cross_val_score
+
+    from src.evaluation.tuning import tune_model
+
+    df = clean_data(load_raw_data(), task="classification")
+    X = df[SET_A_FEATURES].copy()
+    y = df["IsCanceled"].copy()
+
+    # Stratified split; test set stays untouched
+    X_dev, X_test, y_dev, y_test = split_data(X, y, stratify=True)
+
+    def make_pipeline():
+        return Pipeline([
+            ("preprocessor", create_preprocessor(X_dev)),
+            ("classifier", RandomForestClassifier(
+                random_state=config["random_state"], n_jobs=n_jobs
+            )),
+        ])
+
+    # Baseline with the same CV protocol as the tuning
+    cv = StratifiedKFold(
+        n_splits=config["cv_folds"],
+        shuffle=True,
+        random_state=config["random_state"],
+    )
+    print("Baseline Random Forest Classifier: 5-fold CV on the development set...")
+    baseline_f1 = cross_val_score(
+        make_pipeline(), X_dev, y_dev,
+        cv=cv, scoring="f1", n_jobs=1,
+    )
+    print(f"Baseline CV F1: {baseline_f1.mean():.4f} ± {baseline_f1.std():.4f}")
+
+    # Tuning
+    model, summary = tune_model(
+        pipeline=make_pipeline(),
+        param_distributions=RF_CLS_SEARCH_SPACE,
+        X_dev=X_dev,
+        y_dev=y_dev,
+        task="classification",
+        model_name="rf",
+        config=config,
+        protocol_id=PROTOCOL_ID,
+        n_iter=n_iter,
+    )
+
+    comparison = pd.DataFrame([
+        {
+            "model": "Random Forest Classifier",
+            "configuration": "baseline",
+            "protocol_id": PROTOCOL_ID,
+            "cv_F1_mean": baseline_f1.mean(),
+            "cv_F1_std": baseline_f1.std(),
+        },
+        {
+            "model": "Random Forest Classifier",
+            "configuration": "tuned",
+            "protocol_id": PROTOCOL_ID,
+            "cv_F1_mean": summary["cv_mean"].iloc[0],
+            "cv_F1_std": summary["cv_std"].iloc[0],
+        },
+    ])
+
+    output_path = PROJECT_ROOT / config["tables_dir"] / "rf_classification_baseline_vs_tuned.csv"
+    comparison.to_csv(output_path, index=False)
+
+    print("\n" + comparison.round(4).to_string(index=False))
+    print(f"Saved: {output_path}")
+
+    return model, comparison
+
+
 if __name__ == "__main__":
-    train_rf_classification(load_config())
+    import sys
+
+    if "--tune" in sys.argv:
+        tune_rf_classification(load_config())
+    else:
+        train_rf_classification(load_config())
