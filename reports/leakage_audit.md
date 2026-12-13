@@ -1,7 +1,8 @@
-# Leakage Audit — Milestone 1 (Preliminary)
+# Leakage Audit
 
-> Status: preliminary audit for Milestone 1. It will be extended in Milestone 2
-> with PCA/LDA, hyperparameter tuning and the final test-set evaluation.
+> Final audit. It covers feature selection for each task, data cleaning, the
+> split, preprocessing, hyperparameter tuning, PCA/LDA and the use of the
+> test set.
 
 All numbers below come from the cleaned dataset produced by
 `src/preprocessing/pipeline.py` (`clean_data`), with `random_state = 42`.
@@ -19,6 +20,9 @@ during the booking's life, or the booking's final outcome.
 
 Every column is therefore judged by one question:
 *"Would this value be known, with this exact value, when the booking is created?"*
+
+All evidence numbers in this audit can be reproduced with
+`python -m src.data.leakage_checks`.
 
 ---
 
@@ -69,9 +73,11 @@ bookings (deduplicated data, 16,049 canceled bookings) and grouped them by how m
 | 75–100% | 0.62 |
 | Not canceled (guest arrived) | 0.80 |
 
-The longer a booking survives, the more requests it has. The same pattern holds
-inside every `LeadTime` band (for lead times above 180 days: 0.39 → 0.70), so
-it is not explained by lead time. This suggests requests accumulate after the
+The longer a booking survives, the more requests it has. Inside every
+`LeadTime` band, bookings canceled in the first quarter of their life have the
+fewest requests (0.38–0.43) and later cancellations have more (0.53–0.70); for
+lead times above 180 days the rise is steady (0.39 → 0.50 → 0.69 → 0.70). So the
+pattern is not explained by lead time alone. This suggests requests accumulate after the
 booking is created, the same mechanism that makes `BookingChanges` leak. An
 alternative explanation is that committed guests both request more and cancel
 later; the data cannot separate the two, because request dates are not stored.
@@ -139,8 +145,8 @@ MAE 9.77, RMSE 14.98, R² 0.857.
   strong signal, not leakage.
 - `Country` is kept but flagged: Portuguese bookings cancel more
   (37.7% vs 27.8%). If the country were confirmed only at check-in this could
-  leak; the difference is moderate, so the column is kept and will be
-  re-checked in Milestone 2.
+  leak. The difference is moderate and the dataset does not say when the
+  country is recorded, so the column is kept and this is noted as a risk.
 
 **Baseline result (XGBoost, default parameters, validation set, Set A):**
 Accuracy 0.774, Precision 0.667, Recall 0.502, F1 0.573, ROC-AUC 0.844
@@ -178,14 +184,18 @@ Full comparison of Sets A–D is in Section 2.
 |---|---|
 | Duplicates | 25,902 duplicate rows are removed **before** splitting, so the same booking cannot appear in both train and test |
 | Split | 80% development / 20% test (`split_data`, `random_state=42`). The development part is split again 75% train / 25% validation. For classification **both** splits are stratified on `IsCanceled` (`split_data(X, y, stratify=True)`), so train, validation and test keep the same cancellation rate |
-| Test set | Not used in Milestone 1. Reserved for one final evaluation in Milestone 2 |
+| Test set | Never used for feature selection, tuning, PCA/LDA choices or model selection. Reserved for one final evaluation of the selected models |
 | Imputation, encoding, scaling | Inside a scikit-learn `Pipeline` (`create_preprocessor`), so they are fitted on the training data only |
 | Unknown categories | `OneHotEncoder(handle_unknown="ignore")`: new categories at inference do not break the model and are not learned from validation/test |
-| Tuning (Milestone 2) | Cross-validation on the development set only, with the whole `Pipeline` inside the search so each fold refits its own preprocessing |
-| PCA / LDA (Milestone 2) | Added as a `Pipeline` step, fitted on training folds only |
+| Tuning | `tune_model()` (`src/evaluation/tuning.py`) runs `RandomizedSearchCV` on the development set only. It refuses anything that is not a full `Pipeline`, so preprocessing is refitted inside every fold. 5 folds, shuffled, `random_state=42`: `StratifiedKFold` with F1 for classification, `KFold` with RMSE for regression. Baseline and tuned models are compared under the same protocol |
+| PCA | `PCA` is a `Pipeline` step after preprocessing (`src/dimred/pca.py`), fitted on the training split only. The number of components (95% of variance: 36 of 401 encoded features) is chosen from the training split; results are compared on the validation split |
+| LDA | `LinearDiscriminantAnalysis` (1 component, because `IsCanceled` has 2 classes) is a `Pipeline` step fitted on the training split only (`src/dimred/lda.py`). LDA uses the labels, so fitting it on validation or test data would leak the target |
+| Clustering | Clustering parameters are chosen with unsupervised criteria only (Silhouette and Davies-Bouldin; the Elbow method is also shown for K-Means). `IsCanceled` is never a clustering input; GMM adds the cancel rate to its cluster profiles after clustering, only to describe them |
 
 ### Known limitation
 
 The split is random, not time-based. Bookings from 2015–2017 are mixed, so the
 model can learn from bookings that arrive later than some validation bookings.
-A time-based split would be stricter; this will be discussed in Milestone 2.
+A time-based split would be stricter. We kept the random split so that all
+models are compared on the same rows, and we note it as a limitation: scores on
+truly future bookings may be somewhat lower.

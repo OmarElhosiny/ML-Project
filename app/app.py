@@ -77,6 +77,26 @@ def baseline_tables(task):
     return pd.concat(tables, ignore_index=True) if tables else None
 
 
+def baseline_vs_tuned_tables(task):
+    """Baseline vs tuned CV results of every tuned model for one task."""
+    tables = [pd.read_csv(p) for p in sorted(TABLES_DIR.glob(f"*_{task}_baseline_vs_tuned.csv"))]
+    return pd.concat(tables, ignore_index=True) if tables else None
+
+
+def show_baseline_vs_tuned(task):
+    table = baseline_vs_tuned_tables(task)
+    st.markdown("**Baseline vs tuned (5-fold CV on the development set)**")
+    if table is None:
+        st.info("No tuned models yet for this task.")
+        return
+    st.dataframe(table.drop(columns=["protocol_id"], errors="ignore").round(4), hide_index=True)
+    mean_col = next((c for c in table.columns if c.endswith("_mean")), None)
+    if mean_col:
+        chart = table.pivot(index="model", columns="configuration", values=mean_col)
+        st.caption(mean_col.replace("cv_", "CV ").replace("_mean", " (mean)"))
+        st.bar_chart(chart, stack=False)
+
+
 def confusion_matrices():
     """Main confusion matrix of each classification model."""
     matrices = {}
@@ -213,6 +233,8 @@ def page_comparison():
             chart = regression.set_index(regression["source"].map(nice_model_name))[metric_cols]
             st.bar_chart(chart, stack=False)
 
+    show_baseline_vs_tuned("regression")
+
     st.subheader("Classification — IsCanceled")
     classification = baseline_tables("classification")
     if classification is None:
@@ -225,6 +247,8 @@ def page_comparison():
                        if c in classification.columns]
         chart = classification.set_index(classification["source"].map(nice_model_name))[metric_cols]
         st.bar_chart(chart.T, stack=False)
+
+    show_baseline_vs_tuned("classification")
 
     st.subheader("Confusion matrices")
     matrices = confusion_matrices()
@@ -251,7 +275,12 @@ def page_comparison():
 
 def page_tuning():
     st.title(" Hyperparameter tuning")
-    tuning_files = sorted(TABLES_DIR.glob("*tuning*.csv")) + sorted(TABLES_DIR.glob("*_baseline_vs_optimized.csv"))
+    tuning_files = (
+        sorted(TABLES_DIR.glob("*tuning*.csv"))
+        + sorted(TABLES_DIR.glob("*_baseline_vs_tuned.csv"))
+        + sorted(TABLES_DIR.glob("*_cv_results.csv"))
+        + sorted(TABLES_DIR.glob("*_baseline_vs_optimized.csv"))
+    )
     if not tuning_files:
         st.info("No tuning results yet.")
         return
@@ -438,16 +467,25 @@ def page_clustering():
                 st.dataframe(profiles, hide_index=True)
 
     with tab_kmeans:
+        comparison = read_table("kmeans_baseline_vs_optimized.csv")
+        if comparison is not None:
+            st.subheader("Baseline vs optimized")
+            st.dataframe(comparison.round(3), hide_index=True)
         results = read_table("kmeans_evaluation_experiment3.csv")
         if results is None:
             st.info("No K-Means results yet.")
         else:
-            st.dataframe(results.round(3), hide_index=True)
+            with st.expander("All values of K"):
+                st.dataframe(results.round(3), hide_index=True)
         col1, col2 = st.columns(2)
         with col1:
             show_figure("kmeans_clusters_experiment3_k6.png", "K-Means clusters (k=6)")
         with col2:
             show_figure("kmeans_elbow_experiment3.png", "Elbow method")
+        profiles = read_table("kmeans_cluster_profiles.csv")
+        if profiles is not None:
+            st.subheader("Cluster profiles")
+            st.dataframe(profiles, hide_index=True)
 
 
 # ======================================================================
