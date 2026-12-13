@@ -76,14 +76,11 @@ def run_training(config, args):
 
 def run_clustering(config, args):
     """Run K-Means (Reem) and GMM (Fatma); results go to outputs/ and artifacts/."""
-    from src.models.clustering import kmeans_model
     from src.models.clustering.gmm_model import main as run_gmm
+    from src.models.clustering.kmeans_model import run_kmeans
 
     print("===== K-Means =====")
-    kmeans_model.evaluate_kmeans(feature_set="experiment3")
-    kmeans_model.analyze_clusters(k=6, feature_set="experiment3")
-    kmeans_model.save_final_kmeans()
-    kmeans_model.compare_baseline_optimized()
+    run_kmeans()
 
     print("\n===== GMM =====")
     run_gmm()
