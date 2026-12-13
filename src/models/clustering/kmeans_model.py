@@ -98,7 +98,7 @@ def elbow_method(feature_set="experiment3"):
 
     Path("outputs/figures").mkdir(parents=True, exist_ok=True)
     plt.savefig(f"outputs/figures/kmeans_elbow_{feature_set}.png")
-    plt.show()
+    plt.close()
 
 
 def silhouette_method(feature_set="experiment3"):
@@ -249,7 +249,7 @@ def visualize_clusters(k=6, feature_set="experiment3"):
 
     Path("outputs/figures").mkdir(parents=True, exist_ok=True)
     plt.savefig(f"outputs/figures/kmeans_clusters_{feature_set}_k{k}.png")
-    plt.show()
+    plt.close()
 
 
 def save_final_kmeans():
@@ -325,5 +325,11 @@ def compare_baseline_optimized():
     print(comparison.to_string(index=False))
 
 
+def run_kmeans():
+    evaluate_kmeans(feature_set="experiment3")
+    compare_baseline_optimized()
+    visualize_clusters(k=6, feature_set="experiment3")
+    save_final_kmeans()
+
 if __name__ == "__main__":
-    analyze_clusters(k=6, feature_set="experiment3")
+    run_kmeans()
