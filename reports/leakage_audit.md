@@ -21,6 +21,9 @@ during the booking's life, or the booking's final outcome.
 Every column is therefore judged by one question:
 *"Would this value be known, with this exact value, when the booking is created?"*
 
+All evidence numbers in this audit can be reproduced with
+`python -m src.data.leakage_checks`.
+
 ---
 
 ## 2. Columns excluded from all tasks
@@ -70,9 +73,11 @@ bookings (deduplicated data, 16,049 canceled bookings) and grouped them by how m
 | 75–100% | 0.62 |
 | Not canceled (guest arrived) | 0.80 |
 
-The longer a booking survives, the more requests it has. The same pattern holds
-inside every `LeadTime` band (for lead times above 180 days: 0.39 → 0.70), so
-it is not explained by lead time. This suggests requests accumulate after the
+The longer a booking survives, the more requests it has. Inside every
+`LeadTime` band, bookings canceled in the first quarter of their life have the
+fewest requests (0.38–0.43) and later cancellations have more (0.53–0.70); for
+lead times above 180 days the rise is steady (0.39 → 0.50 → 0.69 → 0.70). So the
+pattern is not explained by lead time alone. This suggests requests accumulate after the
 booking is created, the same mechanism that makes `BookingChanges` leak. An
 alternative explanation is that committed guests both request more and cancel
 later; the data cannot separate the two, because request dates are not stored.
@@ -185,7 +190,7 @@ Full comparison of Sets A–D is in Section 2.
 | Tuning | `tune_model()` (`src/evaluation/tuning.py`) runs `RandomizedSearchCV` on the development set only. It refuses anything that is not a full `Pipeline`, so preprocessing is refitted inside every fold. 5 folds, shuffled, `random_state=42`: `StratifiedKFold` with F1 for classification, `KFold` with RMSE for regression. Baseline and tuned models are compared under the same protocol |
 | PCA | `PCA` is a `Pipeline` step after preprocessing (`src/dimred/pca.py`), fitted on the training split only. The number of components (95% of variance: 36 of 401 encoded features) is chosen from the training split; results are compared on the validation split |
 | LDA | `LinearDiscriminantAnalysis` (1 component, because `IsCanceled` has 2 classes) is a `Pipeline` step fitted on the training split only (`src/dimred/lda.py`). LDA uses the labels, so fitting it on validation or test data would leak the target |
-| Clustering | Every clustering algorithm chooses its parameters with Silhouette and Davies-Bouldin only. `IsCanceled` is added to the cluster profiles after clustering, to describe them |
+| Clustering | Clustering parameters are chosen with unsupervised criteria only (Silhouette and Davies-Bouldin; the Elbow method is also shown for K-Means). `IsCanceled` is never a clustering input; GMM adds the cancel rate to its cluster profiles after clustering, only to describe them |
 
 ### Known limitation
 
