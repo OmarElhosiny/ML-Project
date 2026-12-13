@@ -27,19 +27,6 @@ def run_training(config, args):
     """Train supervised models and save them to artifacts/."""
     from src.inference.predict import save_model
 
-    if args.model == "linear":
-        if args.task in ("regression", "all"):
-            from src.models.regression.linear_model import train_linear_regression
-
-            model, _ = train_linear_regression(config)
-            save_model(model, "linear_regressor", config)
-        if args.task in ("classification", "all"):
-            from src.models.classification.logistic_model import train_logistic_classification
-
-            model, _ = train_logistic_classification(config)
-            save_model(model, "logistic_classifier", config)
-        return
-
     if args.task in ("regression", "all"):
         from src.models.regression.xgb_model import train_xgb_regression
         from src.models.regression.random_forest_model import train_rf_regression
@@ -85,15 +72,10 @@ def run_prediction(config, args):
 
     booking = load_booking_json(args.input)
 
-    model_name = args.model
-    if args.model == "linear" and args.task == "classification":
-        model_name = "logistic"
-    model_name += "_regressor" if args.task == "regression" else "_classifier"
-
     if args.task == "regression":
-        print(f"Predicted ADR: {predict_adr(booking, model_name=model_name):.2f}")
+        print(f"Predicted ADR: {predict_adr(booking):.2f}")
     else:
-        probability = predict_cancellation(booking, model_name=model_name)
+        probability = predict_cancellation(booking)
         label = "Canceled" if probability >= 0.5 else "Not canceled"
         print(f"Cancellation probability: {probability:.2%} ({label})")
 
@@ -120,8 +102,6 @@ def main():
     train = sub.add_parser("train", help="Train and save supervised models")
     train.add_argument("--task", choices=["regression", "classification", "all"],
                        default="all")
-    train.add_argument("--model", choices=["existing", "linear"], default="existing",
-                       help="Use existing models or the Linear/Logistic pair")
 
     sub.add_parser("cluster", help="Run clustering algorithms")
     sub.add_parser("evaluate", help="Build comparison tables")
@@ -132,8 +112,6 @@ def main():
                          required=True)
     predict.add_argument("--input", required=True,
                          help="Path to a JSON file with booking features")
-    predict.add_argument("--model", choices=["final", "linear"], default="final",
-                         help="Use the saved final model or Linear/Logistic baseline")
 
     args = parser.parse_args()
     config = load_config(args.config)
