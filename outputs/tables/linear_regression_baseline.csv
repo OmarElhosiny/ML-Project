@@ -1,0 +1,2 @@
+model,configuration,feature_set,features,evaluation_set,random_state,training_rows,validation_rows,MAE,RMSE,R2
+Linear Regression,untuned,A,21,validation,42,31392,10464,14.258220580613157,19.983662557818796,0.7460918528927353
