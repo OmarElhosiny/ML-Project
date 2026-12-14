@@ -75,12 +75,16 @@ def run_training(config, args):
 
 
 def run_clustering(config, args):
-    """Run K-Means (Reem) and GMM (Fatma); results go to outputs/ and artifacts/."""
+    """Run K-Means (Reem), Agglomerative (Omar) and GMM (Fatma)."""
+    from src.models.clustering.agglomerative_model import main as run_agglomerative
     from src.models.clustering.gmm_model import main as run_gmm
     from src.models.clustering.kmeans_model import run_kmeans
 
     print("===== K-Means =====")
     run_kmeans()
+
+    print("\n===== Agglomerative =====")
+    run_agglomerative()
 
     print("\n===== GMM =====")
     run_gmm()
