@@ -432,6 +432,34 @@ def page_predict_cancellation():
         st.progress(probability)
 
 
+def clustering_comparison():
+    """One table with baseline and optimized results of every clustering algorithm."""
+    rows = []
+    kmeans = read_table("kmeans_baseline_vs_optimized.csv")
+    if kmeans is not None:
+        for _, r in kmeans.iterrows():
+            rows.append({"Algorithm": "K-Means", "Configuration": str(r["Model"]).lower(),
+                         "Settings": f"K={int(r['K'])}", "Rows": 53042,
+                         "Silhouette": r["Silhouette"], "Davies-Bouldin": r["Davies_Bouldin"]})
+    gmm = read_table("gmm_baseline_vs_optimized.csv")
+    if gmm is not None:
+        for _, r in gmm.iterrows():
+            rows.append({"Algorithm": "GMM", "Configuration": r["configuration"],
+                         "Settings": f"k={int(r['n_components'])}, {r['covariance_type']}",
+                         "Rows": int(r["n_rows"]),
+                         "Silhouette": r["silhouette"], "Davies-Bouldin": r["davies_bouldin"]})
+    agglo = read_table("agglomerative_baseline_vs_optimized.csv")
+    if agglo is not None:
+        for _, r in agglo.iterrows():
+            rows.append({"Algorithm": "Agglomerative", "Configuration": r["configuration"],
+                         "Settings": f"k={int(r['n_clusters'])}, {r['linkage']}",
+                         "Rows": int(r["n_rows"]),
+                         "Silhouette": r["silhouette"], "Davies-Bouldin": r["davies_bouldin"]})
+    if not rows:
+        return None
+    return pd.DataFrame(rows).round(3)
+
+
 def page_clustering():
     st.title(" Clustering")
     st.write(
@@ -439,7 +467,29 @@ def page_clustering():
         "No labels are used to build the clusters."
     )
 
-    tab_gmm, tab_kmeans = st.tabs(["GMM", "K-Means"])
+    tab_compare, tab_gmm, tab_kmeans, tab_agglo = st.tabs(
+        ["Comparison", "GMM", "K-Means", "Agglomerative"]
+    )
+
+    with tab_compare:
+        comparison = clustering_comparison()
+        if comparison is None:
+            st.info("No clustering results yet.")
+        else:
+            st.subheader("Baseline vs optimized, all algorithms")
+            st.caption(
+                "Silhouette: higher is better. Davies-Bouldin: lower is better. "
+                "Agglomerative is scored on its 5,000-row sample."
+            )
+            st.dataframe(comparison, hide_index=True)
+            optimized = comparison[comparison["Configuration"] == "optimized"].set_index("Algorithm")
+            col1, col2 = st.columns(2)
+            with col1:
+                st.caption("Silhouette (optimized)")
+                st.bar_chart(optimized[["Silhouette"]])
+            with col2:
+                st.caption("Davies-Bouldin (optimized)")
+                st.bar_chart(optimized[["Davies-Bouldin"]])
 
     with tab_gmm:
         comparison = read_table("gmm_baseline_vs_optimized.csv")
@@ -486,6 +536,30 @@ def page_clustering():
         if profiles is not None:
             st.subheader("Cluster profiles")
             st.dataframe(profiles, hide_index=True)
+
+    with tab_agglo:
+        comparison = read_table("agglomerative_baseline_vs_optimized.csv")
+        if comparison is None:
+            st.info("Run `python -m src.models.clustering.agglomerative_model` first.")
+        else:
+            st.subheader("Baseline vs optimized")
+            st.caption("Fitted on a random sample of 5,000 bookings (Agglomerative is too slow for all rows).")
+            st.dataframe(comparison.round(3), hide_index=True)
+            col1, col2 = st.columns(2)
+            with col1:
+                show_figure("agglomerative_dendrogram.png", "Dendrogram")
+                show_figure("agglomerative_clusters_pca.png", "Final clusters (PCA 2D)")
+            with col2:
+                show_figure("agglomerative_silhouette_dbi.png", "Silhouette and Davies-Bouldin")
+            sample = read_table("agglomerative_sample_representativeness.csv")
+            if sample is not None:
+                with st.expander("Is the sample representative of all bookings?"):
+                    st.dataframe(sample.round(3), hide_index=True)
+            profiles = read_table("agglomerative_cluster_profiles.csv")
+            if profiles is not None:
+                st.subheader("Cluster profiles")
+                st.caption("Cancel rate is calculated after clustering, only to describe the clusters.")
+                st.dataframe(profiles, hide_index=True)
 
 
 # ======================================================================
