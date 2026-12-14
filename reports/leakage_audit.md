@@ -4,8 +4,11 @@
 > split, preprocessing, hyperparameter tuning, PCA/LDA and the use of the
 > test set.
 
-All numbers below come from the cleaned dataset produced by
-`src/preprocessing/pipeline.py` (`clean_data`), with `random_state = 42`.
+Unless stated otherwise, the numbers below come from the cleaned dataset
+produced by `src/preprocessing/pipeline.py` (`clean_data`), with
+`random_state = 42`. The parking evidence uses the raw data and the
+special-requests analysis uses the deduplicated raw data, as noted where they
+appear.
 
 ---
 
@@ -132,8 +135,8 @@ MAE 9.77, RMSE 14.98, R² 0.857.
 
 - `ReservationStatus`, `ReservationStatusDate`: direct copies of the target.
 - `AssignedRoomType`, `BookingChanges`, `RequiredCarParkingSpaces`: indirect
-  leakage. Each is updated by events that only happen if the guest does not
-  cancel (see the evidence in Section 2).
+  leakage. Each records something that happens after the booking is created,
+  mostly to guests who do not cancel (see the evidence in Section 2).
 - `ADR` is **not** used: it is the average rate over the stay and can be
   revised after booking. We exclude it to stay conservative.
 - `TotalOfSpecialRequests` is **excluded**: the count is likely to grow while
@@ -190,7 +193,7 @@ Full comparison of Sets A–D is in Section 2.
 | Tuning | `tune_model()` (`src/evaluation/tuning.py`) runs `RandomizedSearchCV` on the development set only. It refuses anything that is not a full `Pipeline`, so preprocessing is refitted inside every fold. 5 folds, shuffled, `random_state=42`: `StratifiedKFold` with F1 for classification, `KFold` with RMSE for regression. Baseline and tuned models are compared under the same protocol |
 | PCA | `PCA` is a `Pipeline` step after preprocessing (`src/dimred/pca.py`), fitted on the training split only. The number of components (95% of variance: 36 of 401 encoded features) is chosen from the training split; results are compared on the validation split |
 | LDA | `LinearDiscriminantAnalysis` (1 component, because `IsCanceled` has 2 classes) is a `Pipeline` step fitted on the training split only (`src/dimred/lda.py`). LDA uses the labels, so fitting it on validation or test data would leak the target |
-| Clustering | Clustering parameters are chosen with unsupervised criteria only (Silhouette and Davies-Bouldin; the Elbow method is also shown for K-Means). `IsCanceled` is never a clustering input; GMM adds the cancel rate to its cluster profiles after clustering, only to describe them |
+| Clustering | Clustering parameters are chosen with unsupervised criteria only (Silhouette and Davies-Bouldin; the Elbow method is also shown for K-Means). `IsCanceled` is never a clustering input; GMM and Agglomerative add the cancel rate to their cluster profiles after clustering, only to describe them. Agglomerative is fitted on a 5,000-row random sample, and its representativeness is checked (`agglomerative_sample_representativeness.csv`) |
 
 ### Known limitation
 
