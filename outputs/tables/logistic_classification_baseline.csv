@@ -1,0 +1,2 @@
+model,configuration,feature_set,features,evaluation_set,split_strategy,random_state,training_rows,validation_rows,Accuracy,Precision,Recall,F1,ROC_AUC,TN,FP,FN,TP
+Logistic Regression,untuned,A,21,validation,stratified,42,31825,10609,0.7319257234423603,0.593945720250522,0.35518102372034954,0.44453125,0.7905853882849004,6627,778,2066,1138

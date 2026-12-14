@@ -1,0 +1,6 @@
+feature,full_mean,sample_mean,full_std,sample_std,abs_std_mean_diff
+LeadTime,78.043,80.293,82.136,83.428,0.0274
+ADR,111.657,112.304,41.395,41.887,0.0156
+Adults,1.883,1.9,0.535,0.537,0.0319
+Children,0.133,0.131,0.443,0.447,0.0026
+TotalNights,3.156,3.206,2.036,2.02,0.0246
