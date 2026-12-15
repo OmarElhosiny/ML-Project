@@ -4,6 +4,7 @@ import pandas as pd
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.pipeline import Pipeline
 
+
 from src.dimred.pca import (
     PCA_VARIANCE_THRESHOLD,
     build_original_pipeline,
