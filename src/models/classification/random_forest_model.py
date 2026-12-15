@@ -112,11 +112,12 @@ RF_CLS_SEARCH_SPACE = {
 }
 
 
-def tune_rf_classification(config, n_iter=8, n_jobs=4):
+def tune_rf_classification(config, n_iter=40, n_jobs=12):
     """Baseline CV and tuned CV on the development set with the shared protocol."""
     from sklearn.model_selection import StratifiedKFold, cross_val_score
 
     from src.evaluation.tuning import tune_model
+    from src.inference.predict import save_model
 
     df = clean_data(load_raw_data(), task="classification")
     X = df[SET_A_FEATURES].copy()
@@ -181,6 +182,9 @@ def tune_rf_classification(config, n_iter=8, n_jobs=4):
 
     print("\n" + comparison.round(4).to_string(index=False))
     print(f"Saved: {output_path}")
+
+    # Tuned pipeline (refit on the full development set) for final model selection
+    save_model(model, "rf_classification_tuned", config)
 
     return model, comparison
 
