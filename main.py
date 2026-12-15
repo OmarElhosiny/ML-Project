@@ -88,8 +88,16 @@ def run_clustering(config, args):
 
 
 def run_evaluation(config, args):
-    """Placeholder: final comparison table (after tuning and test evaluation)."""
-    print("Model evaluation is not implemented yet.")
+    """Evaluate the final models on the untouched test set (run once, after finalize)."""
+    if not args.confirm:
+        print("This evaluates the final models on the TEST set and should be run only once,")
+        print("after every model is tuned and `python main.py finalize` has been run.")
+        print("Run again with:  python main.py evaluate --confirm")
+        return
+
+    from src.inference.test_evaluation import evaluate_on_test
+
+    evaluate_on_test(config)
 
 
 def run_prediction(config, args):
@@ -156,7 +164,9 @@ def main():
                        default="all")
 
     sub.add_parser("cluster", help="Run K-Means and GMM clustering")
-    sub.add_parser("evaluate", help="Build the final comparison table")
+    evaluate = sub.add_parser("evaluate", help="Evaluate the final models on the test set (once)")
+    evaluate.add_argument("--confirm", action="store_true",
+                          help="Confirm the one-time test-set evaluation")
     sub.add_parser("dimred", help="Run PCA and LDA experiments")
     sub.add_parser("finalize", help="Select the best tuned models as final_regressor/final_classifier")
 
