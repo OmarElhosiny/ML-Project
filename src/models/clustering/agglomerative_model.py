@@ -1,19 +1,3 @@
-"""Agglomerative Hierarchical Clustering: representative sampling, tuning, and dendrogram.
-
-Uses the shared clustering features (src/models/clustering/features.py),
-shared internal evaluation (src/evaluation/clustering_metrics.py), and shared
-PCA cluster plotting (src/evaluation/cluster_plots.py), so results are directly
-comparable with K-Means and GMM.
-
-Why a representative sample (n = 5,000):
-Agglomerative clustering constructs an O(n^2) pairwise distance matrix. On ~53k
-cleaned H2 rows that requires ~22 GB of RAM. We draw a fixed-seed random sample
-of 5,000 bookings (~9.4% of cleaned data) without using any target labels, and
-verify representativeness by comparing feature means/stds against the full data.
-
-Run from project root:
-    python -m src.models.clustering.agglomerative_model
-"""
 import time
 
 import joblib
@@ -40,7 +24,7 @@ SAMPLE_SIZE = 5000
 # Baseline configuration chosen before tuning (matches GMM baseline k = 3)
 BASELINE_PARAMS = {
     "n_clusters": 3,
-    "linkage": "ward",
+    "linkage": "ward", #Ward minimizes within-cluster variance (Sum of Squared Errors, SSE)
     "metric": "euclidean",
 }
 
@@ -67,7 +51,9 @@ SCIPY_METRIC_MAP = {
 MIN_CLUSTERS = 3
 MIN_CLUSTER_SHARE = 0.01
 
-
+# Purpose: Pick 5,000 random rows, reproducibly and without using any labels.
+# Input: X (scaled NumPy array, 53,042 × 5), df (original DataFrame), sample_size, random_state.
+# Output: (X_sample, df_sample, indices).
 def draw_representative_sample(X, df, sample_size=SAMPLE_SIZE, random_state=RANDOM_STATE):
     """Draw a reproducible, unsupervised random sample of rows."""
     n_total = len(X)
@@ -76,7 +62,10 @@ def draw_representative_sample(X, df, sample_size=SAMPLE_SIZE, random_state=RAND
     indices = np.sort(rng.choice(n_total, size=n_draw, replace=False))
     return X[indices], df.iloc[indices].reset_index(drop=True), indices
 
+# Purpose: Prove that the sample looks like the full data.
 
+# Input: df_full, df_sample, tables_dir.
+# Output: a DataFrame, also saved to agglomerative_sample_representativeness.csv.
 def verify_sample_representativeness(df_full, df_sample, tables_dir):
     """Compare feature distributions between full cleaned data and the sample."""
     rows = []
@@ -101,7 +90,10 @@ def verify_sample_representativeness(df_full, df_sample, tables_dir):
     )
     return check_df
 
+# Purpose: Train one configuration and time it.
 
+# Input: X_sample, n_clusters, linkage, metric.
+# Output: (model, labels, elapsed). labels is an array of 5,000 cluster IDs.
 def fit_agglomerative(X_sample, n_clusters, linkage, metric):
     """Fit one AgglomerativeClustering model and return (model, labels, elapsed_sec)."""
     start = time.perf_counter()
@@ -114,7 +106,10 @@ def fit_agglomerative(X_sample, n_clusters, linkage, metric):
     elapsed = time.perf_counter() - start
     return model, labels, elapsed
 
+# Purpose: Score a clustering using only internal metrics (no labels).
 
+# Input: X_sample, labels, elapsed_sec.
+# Output: a dictionary with silhouette, davies_bouldin, min_cluster_share, training_time_sec, n_clusters, n_rows and noise_points.
 def score_config(X_sample, labels, elapsed_sec):
     """Evaluate one clustering result with internal metrics only."""
     metrics = evaluate_clustering(X_sample, labels)
@@ -123,13 +118,19 @@ def score_config(X_sample, labels, elapsed_sec):
     metrics["training_time_sec"] = round(elapsed_sec, 3)
     return metrics
 
+# Purpose: Get the untuned score so we can show that tuning improved it (the PDF requires baseline vs tuned).
 
+# Input: X_sample.
+# Output: a dictionary of settings plus scores (Silhouette = 0.279, DBI = 1.230).
 def run_baseline(X_sample):
     """Run untuned baseline Agglomerative clustering."""
     _, labels, elapsed = fit_agglomerative(X_sample, **BASELINE_PARAMS)
     return {**BASELINE_PARAMS, **score_config(X_sample, labels, elapsed)}
 
+# Purpose: Grid search over all 35 configurations.
 
+# Input: X_sample, tables_dir.
+# Output: a DataFrame of 35 rows, also saved to agglomerative_tuning_results.csv
 def tune_agglomerative(X_sample, tables_dir):
     """Grid-search (linkage, metric, n_clusters) using unsupervised metrics only."""
     rows = []
@@ -157,7 +158,10 @@ def tune_agglomerative(X_sample, tables_dir):
     results.to_csv(tables_dir / "agglomerative_tuning_results.csv", index=False)
     return results
 
+# Purpose: Pick the winner objectively. This is the most important function to understand.
 
+# Input: results (the 35-row DataFrame).
+# Output: {'n_clusters': 6, 'linkage': 'ward', 'metric': 'euclidean'}.
 def select_best_config(results):
     """Select the best configuration using Silhouette and Davies-Bouldin equally."""
     eligible = results[
@@ -186,7 +190,10 @@ def select_best_config(results):
         "metric": str(best["metric"]),
     }
 
+# Purpose: Draw the tuning curves.
 
+# Input: results, figures_dir.
+# Output: agglomerative_silhouette_dbi.png.
 def plot_metrics(results, figures_dir):
     """Plot Silhouette and Davies-Bouldin across k for every (linkage, metric)."""
     fig, axes = plt.subplots(1, 2, figsize=(13, 4.8))
@@ -208,7 +215,10 @@ def plot_metrics(results, figures_dir):
     )
     plt.close(fig)
 
+# Purpose: Draw the merge tree and the cut line for the chosen k.
 
+# Input: X_sample, linkage_method, metric, n_clusters, figures_dir.
+# Output: agglomerative_dendrogram.png.
 def plot_dendrogram(X_sample, linkage_method, metric, n_clusters, figures_dir):
     """Plot a truncated hierarchical dendrogram with the cut threshold for k clusters."""
     scipy_metric = SCIPY_METRIC_MAP[metric]
@@ -250,7 +260,10 @@ def plot_dendrogram(X_sample, linkage_method, metric, n_clusters, figures_dir):
     )
     plt.close(fig)
 
+# Purpose: Turn cluster numbers into business meaning.
 
+# Input: df_sample (original values, not scaled), labels, tables_dir.
+# Output: a 6-row profile table, also saved to agglomerative_cluster_profiles.csv.
 def profile_clusters(df_sample, labels, tables_dir):
     """Compute interpretable cluster profiles.
 
@@ -267,7 +280,10 @@ def profile_clusters(df_sample, labels, tables_dir):
     profile.round(2).to_csv(tables_dir / "agglomerative_cluster_profiles.csv")
     return profile.round(2)
 
+# Purpose: Save the results so the app can load them without retraining (a PDF requirement).
 
+# Input: model, scaler, best_params, sample_indices, artifacts_dir.
+# Output: 4 .joblib files in artifacts/, which are not pushed to Git.
 def save_final_agglomerative(model, scaler, best_params, sample_indices, artifacts_dir):
     """Save the fitted agglomerative model, scaler, and sample metadata."""
     artifacts_dir.mkdir(parents=True, exist_ok=True)
