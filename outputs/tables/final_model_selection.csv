@@ -1,0 +1,5 @@
+task,rank,model,protocol_id,selection_metric,cv_mean,cv_std,selected,saved_as
+regression,1,xgb,dev_cv5,RMSE,13.836007594334054,0.5250016373996335,True,final_regressor
+regression,2,rf,dev_cv5,RMSE,14.741443257879904,0.4706850524361933,False,
+classification,1,rf,dev_cv5,F1,0.655844296493085,0.0048978600129618,True,final_classifier
+classification,2,xgb,dev_cv5,F1,0.6533469536985513,0.0049558348578669,False,
