@@ -54,8 +54,7 @@ def run_training(config, args):
         save_model(rf_model, "rf_regressor", config)
         save_model(xgb_model, "xgb_regressor", config)
 
-        # Best baseline on validation (update after tuning)
-        save_model(rf_model, "final_regressor", config)
+
 
     if args.task in ("classification", "all"):
         from src.models.classification.logistic_model import train_logistic_classification
@@ -70,8 +69,6 @@ def run_training(config, args):
         save_model(rf_model, "rf_classifier", config)
         save_model(xgb_model, "xgb_classifier", config)
 
-        # Best baseline F1 on validation (update after tuning)
-        save_model(rf_model, "final_classifier", config)
 
 
 def run_clustering(config, args):
@@ -137,6 +134,11 @@ def run_dimred(config, args):
     run_pca_experiments(config)
     run_lda_experiments(config)
 
+def run_finalize(config, args):
+    """Select the best tuned model per task by CV and save it as the final model."""
+    from src.inference.finalize import select_final_models
+
+    select_final_models(config)
 
 def main():
     parser = argparse.ArgumentParser(description="City Hotel (H2) ML Project CLI")
@@ -156,6 +158,7 @@ def main():
     sub.add_parser("cluster", help="Run K-Means and GMM clustering")
     sub.add_parser("evaluate", help="Build the final comparison table")
     sub.add_parser("dimred", help="Run PCA and LDA experiments")
+    sub.add_parser("finalize", help="Select the best tuned models as final_regressor/final_classifier")
 
     predict = sub.add_parser("predict", help="Predict for one booking")
     predict.add_argument("--task", choices=["regression", "classification"],
@@ -178,6 +181,7 @@ def main():
         "evaluate": run_evaluation,
         "predict": run_prediction,
         "dimred": run_dimred,
+        "finalize": run_finalize,
     }
     commands[args.command](config, args)
 
