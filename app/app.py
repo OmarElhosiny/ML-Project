@@ -219,7 +219,7 @@ def page_models():
 
 def page_comparison():
     st.title(" Model comparison")
-    st.caption("All results are on the validation set. The test set is kept for the final evaluation.")
+    st.caption("Baseline results are on the validation set; baseline vs tuned results are 5-fold CV on the development set. The test set is kept for the final evaluation.")
 
     st.subheader("Regression — ADR")
     regression = baseline_tables("regression")
@@ -387,7 +387,7 @@ def show_model_info(task, model_name):
     """Validation metrics of the selected model, when its table exists."""
     prefix = model_name.split("_")[0]
     if prefix == "final":
-        st.caption("Final model: the best model on the validation set, chosen in `main.py`.")
+        st.caption("Final model: the best tuned model by 5-fold CV on the development set, chosen by `python main.py finalize`.")
         return
     table = read_table(f"{prefix}_{task}_baseline.csv")
     if table is not None:
