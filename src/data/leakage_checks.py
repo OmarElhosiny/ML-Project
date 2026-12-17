@@ -1,6 +1,7 @@
-"""Reproduce every number used as evidence in reports/leakage_audit.md.
+"""Compute every number used as evidence in reports/leakage_audit.md.
 
-Run:  python -m src.data.leakage_checks
+The functions return tables, so the Streamlit app can plot them.
+Run from the command line to print them:  python -m src.data.leakage_checks
 """
 import numpy as np
 import pandas as pd
@@ -18,6 +19,14 @@ MONTHS = {
 }
 
 
+def load_audit_data():
+    """Raw data, shared cleaned data and regression data (same cleaning as the models)."""
+    raw = load_raw_data()
+    df = clean_data(raw.copy(), task="shared")
+    regression = clean_data(raw.copy(), task="regression")
+    return raw, df, regression
+
+
 def cancel_rate(df, condition):
     """Cancellation rate (%) and size for rows where condition is True / False."""
     grouped = df.groupby(condition)["IsCanceled"].agg(["mean", "size"])
@@ -25,8 +34,50 @@ def cancel_rate(df, condition):
     return grouped.rename(columns={"mean": "cancel_rate_%", "size": "bookings"})
 
 
+def row_counts(raw, df, regression):
+    """Rows before and after cleaning."""
+    return {
+        "raw": len(raw),
+        "duplicates": int(raw.duplicated().sum()),
+        "cleaned": len(df),
+        "regression": len(regression),
+        "removed_for_adr": len(df) - len(regression),
+    }
+
+
+def indirect_leakage_checks(raw, df):
+    """Cancel rate with / without each value recorded after booking, in one table."""
+    checks = {
+        "Assigned room differs from reserved room": cancel_rate(
+            df, df["AssignedRoomType"] != df["ReservedRoomType"]),
+        "At least one booking change": cancel_rate(df, df["BookingChanges"] > 0),
+        "Parking requested (raw data)": cancel_rate(raw, raw["RequiredCarParkingSpaces"] > 0),
+    }
+    rows = []
+    for check, table in checks.items():
+        for value, row in table.iterrows():
+            rows.append({
+                "check": check,
+                "group": "Yes" if value else "No",
+                "cancel_rate_%": row["cancel_rate_%"],
+                "bookings": int(row["bookings"]),
+            })
+    return pd.DataFrame(rows)
+
+
+def adr_outlier(raw):
+    """Bookings with ADR above 1000, and the second highest ADR in the data."""
+    outliers = raw.loc[raw["ADR"] > 1000, ["ADR", "ReservedRoomType", "Adults", "Meal",
+                                           "StaysInWeekendNights", "StaysInWeekNights",
+                                           "ArrivalDateMonth"]]
+    return outliers, sorted(raw["ADR"])[-2]
+
+
 def special_requests_by_booking_life(raw):
-    """Mean special requests of canceled bookings, by how much of their life had passed."""
+    """Mean special requests of canceled bookings, by how much of their life had passed.
+
+    Returns (by_life, not_canceled, by_band, n_canceled).
+    """
     df = raw.drop_duplicates().copy()
     arrival = pd.to_datetime(dict(
         year=df["ArrivalDateYear"],
@@ -44,36 +95,28 @@ def special_requests_by_booking_life(raw):
     )
     canceled["lead_time_band"] = pd.cut(canceled["LeadTime"], [0, 30, 90, 180, 800])
 
-    print(f"Canceled bookings (deduplicated): {len(canceled):,}")
-    print(canceled.groupby("life_share", observed=True)["TotalOfSpecialRequests"].mean().round(2))
-    print("Not canceled:", round(df.loc[df["IsCanceled"] == 0, "TotalOfSpecialRequests"].mean(), 2))
-    print("\nSame pattern inside each LeadTime band:")
-    print(canceled.pivot_table(index="lead_time_band", columns="life_share",
-                               values="TotalOfSpecialRequests", aggfunc="mean",
-                               observed=True).round(2))
+    by_life = canceled.groupby("life_share", observed=True)["TotalOfSpecialRequests"].mean().round(2)
+    not_canceled = round(df.loc[df["IsCanceled"] == 0, "TotalOfSpecialRequests"].mean(), 2)
+    by_band = canceled.pivot_table(index="lead_time_band", columns="life_share",
+                                   values="TotalOfSpecialRequests", aggfunc="mean",
+                                   observed=True).round(2)
+    return by_life, not_canceled, by_band, len(canceled)
 
 
 def main():
-    raw = load_raw_data()
-    df = clean_data(raw.copy(), task="shared")
-    regression = clean_data(raw.copy(), task="regression")
+    raw, df, regression = load_audit_data()
 
+    counts = row_counts(raw, df, regression)
     print("\n=== Rows ===")
-    print(f"Raw: {len(raw):,}  duplicates: {raw.duplicated().sum():,}")
-    print(f"Cleaned (shared): {len(df):,}  regression: {len(regression):,}  "
-          f"removed for ADR <= 0 or > 1000: {len(df) - len(regression):,}")
+    print(f"Raw: {counts['raw']:,}  duplicates: {counts['duplicates']:,}")
+    print(f"Cleaned (shared): {counts['cleaned']:,}  regression: {counts['regression']:,}  "
+          f"removed for ADR <= 0 or > 1000: {counts['removed_for_adr']:,}")
 
     print("\n=== ReservationStatus vs IsCanceled ===")
     print(pd.crosstab(df["ReservationStatus"], df["IsCanceled"]))
 
-    print("\n=== AssignedRoomType differs from ReservedRoomType ===")
-    print(cancel_rate(df, df["AssignedRoomType"] != df["ReservedRoomType"]))
-
-    print("\n=== BookingChanges >= 1 ===")
-    print(cancel_rate(df, df["BookingChanges"] > 0))
-
-    print("\n=== RequiredCarParkingSpaces > 0 (raw data) ===")
-    print(cancel_rate(raw, raw["RequiredCarParkingSpaces"] > 0))
+    print("\n=== Values recorded after booking ===")
+    print(indirect_leakage_checks(raw, df).to_string(index=False))
     share = (df["RequiredCarParkingSpaces"] > 0).mean() * 100
     print(f"Share of cleaned bookings with parking: {share:.1f}%")
 
@@ -84,13 +127,17 @@ def main():
     print(cancel_rate(df, df["Country"] == "PRT"))
 
     print("\n=== ADR outlier ===")
-    print(raw.loc[raw["ADR"] > 1000, ["ADR", "ReservedRoomType", "Adults", "Meal",
-                                       "StaysInWeekendNights", "StaysInWeekNights",
-                                       "ArrivalDateMonth"]])
-    print("Second highest ADR:", sorted(raw["ADR"])[-2])
+    outliers, second = adr_outlier(raw)
+    print(outliers)
+    print("Second highest ADR:", second)
 
     print("\n=== TotalOfSpecialRequests by booking life ===")
-    special_requests_by_booking_life(raw)
+    by_life, not_canceled, by_band, n_canceled = special_requests_by_booking_life(raw)
+    print(f"Canceled bookings (deduplicated): {n_canceled:,}")
+    print(by_life)
+    print("Not canceled:", not_canceled)
+    print("\nSame pattern inside each LeadTime band:")
+    print(by_band)
 
 
 if __name__ == "__main__":

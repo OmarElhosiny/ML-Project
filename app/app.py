@@ -20,6 +20,7 @@ PROJECT_ROOT = Path(__file__).resolve().parents[1]
 if str(PROJECT_ROOT) not in sys.path:
     sys.path.insert(0, str(PROJECT_ROOT))
 
+from src.data import leakage_checks  # noqa: E402
 from src.features.feature_selection import SET_A_FEATURES  # noqa: E402
 from src.inference.predict import load_model, prepare_booking  # noqa: E402
 
@@ -627,6 +628,235 @@ def page_clustering():
 
 
 # ======================================================================
+# Leakage audit
+# ======================================================================
+
+BLUE, ORANGE, AQUA, YELLOW = "#257de0", "#f47230", "#00b894", "#f2a600"
+TEXT, MUTED, GRID = "#191919", "#666666", "#e6e6e6"
+
+EXCLUDED_COLUMNS = pd.DataFrame([
+    ("ReservationStatus", "Direct", "It is the outcome (Canceled / Check-Out / No-Show)"),
+    ("ReservationStatusDate", "Direct", "Date of the final status, known only at the end"),
+    ("AssignedRoomType", "Indirect", "The room is assigned at check-in"),
+    ("BookingChanges", "Indirect", "Counts changes over the whole life of the booking"),
+    ("RequiredCarParkingSpaces", "Indirect", "Parking is recorded when the guest arrives"),
+    ("TotalOfSpecialRequests", "Indirect (likely)", "Requests can be added after booking; only the final count is stored"),
+    ("DaysInWaitingList", "Indirect (conservative)", "Final value depends on time spent on the list after booking"),
+    ("Company", "Not useful", "Mostly missing ID code"),
+], columns=["Column", "Leakage", "Why it is excluded"])
+
+LEAKAGE_STEPS = pd.DataFrame([
+    ("Duplicates", "25,902 duplicate rows removed before splitting, so a booking cannot be in both train and test"),
+    ("Split", "80% development / 20% test, then 75% train / 25% validation; stratified for classification; random_state 42"),
+    ("Test set", "Not used for feature selection, tuning, PCA/LDA or model selection; evaluated once at the end"),
+    ("Preprocessing", "Imputation, encoding and scaling inside a Pipeline, fitted on training data only"),
+    ("Tuning", "RandomizedSearchCV with 5-fold CV on the development set; preprocessing refitted inside every fold"),
+    ("PCA / LDA", "Pipeline steps fitted on the training split only (LDA uses labels)"),
+    ("Clustering", "IsCanceled never an input; parameters chosen with Silhouette and Davies-Bouldin only"),
+], columns=["Step", "How leakage is prevented"])
+
+
+@st.cache_data(show_spinner="Computing leakage evidence from the data...")
+def leakage_evidence():
+    """All audit numbers, computed with the same loading and cleaning as the models."""
+    raw, df, regression = leakage_checks.load_audit_data()
+    by_life, not_canceled, by_band, n_canceled = leakage_checks.special_requests_by_booking_life(raw)
+    outliers, second_adr = leakage_checks.adr_outlier(raw)
+    return {
+        "counts": leakage_checks.row_counts(raw, df, regression),
+        "status": pd.crosstab(df["ReservationStatus"], df["IsCanceled"]),
+        "indirect": leakage_checks.indirect_leakage_checks(raw, df),
+        "deposit": leakage_checks.cancel_rate(df, df["DepositType"]),
+        "country": leakage_checks.cancel_rate(df, df["Country"] == "PRT"),
+        "outliers": outliers,
+        "second_adr": second_adr,
+        "by_life": by_life,
+        "not_canceled": not_canceled,
+        "by_band": by_band,
+        "n_canceled": n_canceled,
+    }
+
+
+def style_axes(ax):
+    """Light grid and axes so the data stands out."""
+    for side in ["top", "right"]:
+        ax.spines[side].set_visible(False)
+    for side in ["left", "bottom"]:
+        ax.spines[side].set_color(GRID)
+    ax.tick_params(colors=MUTED)
+    ax.set_axisbelow(True)
+
+
+def cancel_rate_bars(labels, rates, counts, colors, title):
+    """Horizontal bars of cancel rate (%), each labeled with its rate and booking count."""
+    fig, ax = plt.subplots(figsize=(7, 0.55 * len(labels) + 1))
+    y = range(len(labels))
+    ax.barh(y, rates, color=colors, height=0.6, edgecolor="white", linewidth=2)
+    for i, (rate, n) in enumerate(zip(rates, counts)):
+        ax.text(rate + 1.5, i, f"{rate:.1f}%  (n = {n:,})", va="center", color=TEXT, fontsize=9)
+    ax.set_yticks(list(y), labels, color=TEXT)
+    ax.invert_yaxis()
+    ax.set_xlim(0, 115)
+    ax.set_xlabel("Canceled (%)", color=MUTED)
+    ax.xaxis.grid(True, color=GRID)
+    ax.set_title(title, loc="left", color=TEXT, fontsize=11)
+    style_axes(ax)
+    fig.tight_layout()
+    return fig
+
+
+def show_fig(fig):
+    st.pyplot(fig)
+    plt.close(fig)
+
+
+def page_leakage():
+    st.title(" Leakage audit")
+    st.markdown(
+        "**Prediction point: the moment the booking is created.** Every column is checked with one question: "
+        "*would this exact value be known when the booking is created?*"
+    )
+    st.caption(
+        "Numbers are computed from the data with the same cleaning as the models "
+        "(`src/data/leakage_checks.py`). The full audit is in `reports/leakage_audit.md`."
+    )
+    if not RAW_DATA_PATH.exists():
+        st.warning("Dataset not found. Put it at `data/raw/rawdata.csv`.")
+        return
+    ev = leakage_evidence()
+
+    tab_excluded, tab_requests, tab_kept, tab_steps = st.tabs(
+        ["Excluded columns", "Special requests", "Strong columns we kept", "Data and steps"]
+    )
+
+    with tab_excluded:
+        st.dataframe(EXCLUDED_COLUMNS, hide_index=True)
+
+        st.subheader("Direct leakage: ReservationStatus is the answer")
+        st.dataframe(ev["status"].rename(columns={0: "IsCanceled = 0", 1: "IsCanceled = 1"}))
+        st.caption("Canceled and No-Show are always IsCanceled = 1, and Check-Out is always 0.")
+
+        st.subheader("Indirect leakage: values recorded after booking")
+        indirect = ev["indirect"]
+        for check, rows in indirect.groupby("check", sort=False):
+            rows = rows.sort_values("group", ascending=False)
+            show_fig(cancel_rate_bars(
+                [f"{g}" for g in rows["group"]], rows["cancel_rate_%"].tolist(),
+                rows["bookings"].tolist(), [BLUE if g == "Yes" else ORANGE for g in rows["group"]],
+                check,
+            ))
+        st.caption(
+            "Blue = the value is recorded, orange = it is not. These values mostly appear for guests who "
+            "arrived, so a model would learn the outcome from them. Parking uses the raw data."
+        )
+
+    with tab_requests:
+        st.subheader("1. A suspicious jump in F1")
+        sets = read_table("xgb_classification_feature_comparison.csv")
+        if sets is not None:
+            names = {"A": "A: 21 base features", "B": "B: A + parking + requests",
+                     "C": "C: A + parking", "D": "D: A + special requests"}
+            fig, ax = plt.subplots(figsize=(7, 2.6))
+            labels = [names.get(s, s) for s in sets["feature_set"]]
+            colors = [BLUE if s == "A" else "#b0b0b0" for s in sets["feature_set"]]
+            ax.barh(labels, sets["F1"], color=colors, height=0.6, edgecolor="white", linewidth=2)
+            for i, value in enumerate(sets["F1"]):
+                ax.text(value + 0.005, i, f"{value:.3f}", va="center", color=TEXT, fontsize=9)
+            ax.invert_yaxis()
+            ax.set_xlim(0.5, 0.72)
+            ax.set_xlabel("F1 (XGBoost, default parameters, validation set)", color=MUTED)
+            ax.xaxis.grid(True, color=GRID)
+            style_axes(ax)
+            fig.tight_layout()
+            show_fig(fig)
+            st.caption("Almost all of the gain comes from special requests (D). Blue = Set A, the set we use.")
+
+        st.subheader("2. Requests grow the longer a booking survives")
+        by_life = ev["by_life"]
+        fig, ax = plt.subplots(figsize=(7, 3))
+        x = list(range(len(by_life)))
+        ax.plot(x, by_life.values, color=BLUE, linewidth=2, marker="o", markersize=8)
+        for i, value in enumerate(by_life.values):
+            ax.text(i, value + 0.05, f"{value:.2f}", ha="center", color=TEXT, fontsize=9)
+        ax.axhline(ev["not_canceled"], color=ORANGE, linewidth=2, linestyle="--")
+        ax.text(len(by_life) - 1, ev["not_canceled"] + 0.025,
+                f"Not canceled: {ev['not_canceled']:.2f}", ha="right", color=TEXT, fontsize=9)
+        ax.set_xticks(x, by_life.index.astype(str), color=TEXT)
+        ax.set_xlabel("Canceled after this share of the booking's life", color=MUTED)
+        ax.set_ylabel("Mean special requests", color=MUTED)
+        ax.set_ylim(0, 1)
+        ax.yaxis.grid(True, color=GRID)
+        style_axes(ax)
+        fig.tight_layout()
+        show_fig(fig)
+        st.caption(f"{ev['n_canceled']:,} canceled bookings (deduplicated). Booking date = arrival date − LeadTime.")
+
+        st.subheader("3. In every LeadTime band, early cancellations have the fewest requests")
+        by_band = ev["by_band"]
+        fig, ax = plt.subplots(figsize=(7, 3.2))
+        for color, (band, row) in zip([BLUE, ORANGE, AQUA, YELLOW], by_band.iterrows()):
+            ax.plot(range(len(row)), row.values, color=color, linewidth=2, marker="o",
+                    markersize=8, label=f"LeadTime {band} days")
+        ax.set_xticks(range(by_band.shape[1]), by_band.columns.astype(str), color=TEXT)
+        ax.set_xlabel("Canceled after this share of the booking's life", color=MUTED)
+        ax.set_ylabel("Mean special requests", color=MUTED)
+        ax.set_ylim(0, 1)
+        ax.yaxis.grid(True, color=GRID)
+        ax.legend(frameon=False, fontsize=8, loc="lower right")
+        style_axes(ax)
+        fig.tight_layout()
+        show_fig(fig)
+        st.dataframe(by_band.rename(index=str))
+
+        st.info(
+            "**Decision: all supervised models use Set A only.** We could not show that the request count "
+            "is known at booking time, so we accept the lower F1 (0.573 instead of 0.676). "
+            "Another explanation is possible (committed guests request more and cancel later); "
+            "request dates are not stored, so the data cannot separate the two."
+        )
+
+    with tab_kept:
+        st.write("A strong feature is not leakage. The question is only whether it is known at booking time.")
+        deposit = ev["deposit"]
+        show_fig(cancel_rate_bars(
+            deposit.index.tolist(), deposit["cancel_rate_%"].tolist(), deposit["bookings"].tolist(),
+            [BLUE] * len(deposit), "DepositType: chosen at booking, so kept",
+        ))
+        country = ev["country"].sort_index(ascending=False)
+        show_fig(cancel_rate_bars(
+            ["Portugal (PRT)" if v else "Other countries" for v in country.index],
+            country["cancel_rate_%"].tolist(), country["bookings"].tolist(),
+            [BLUE] * len(country), "Country: kept, flagged as a risk",
+        ))
+        st.caption(
+            "Country could leak if it were confirmed only at check-in. The difference is moderate and the "
+            "dataset does not say when it is recorded, so it is kept and noted as a risk."
+        )
+
+    with tab_steps:
+        counts = ev["counts"]
+        c1, c2, c3, c4 = st.columns(4)
+        c1.metric("Raw bookings", f"{counts['raw']:,}")
+        c2.metric("Duplicates removed", f"{counts['duplicates']:,}")
+        c3.metric("Cleaned bookings", f"{counts['cleaned']:,}")
+        c4.metric("Removed for regression (ADR)", f"{counts['removed_for_adr']:,}")
+
+        st.subheader("ADR outlier")
+        c1, c2 = st.columns(2)
+        c1.metric("Highest ADR", f"{ev['outliers']['ADR'].max():,.0f}")
+        c2.metric("Second highest ADR", f"{ev['second_adr']:,.0f}")
+        st.dataframe(ev["outliers"], hide_index=True)
+        st.caption("A 1-night, room type A booking at 5,400 per night is treated as an input error and removed.")
+
+        st.subheader("Leakage in the workflow steps")
+        st.dataframe(LEAKAGE_STEPS, hide_index=True)
+        st.caption(
+            "Known limitation: the split is random, not time-based, so scores on truly future bookings "
+            "may be somewhat lower."
+        )
+
+
+# ======================================================================
 # Dimensionality reduction
 # ======================================================================
 
@@ -671,6 +901,7 @@ PAGES = {
     "Predict cancellation": page_predict_cancellation,
     "Clustering": page_clustering,
     "Dimensionality reduction": page_dimred,
+    "Leakage audit": page_leakage,
 }
 
 st.sidebar.title("City Hotel ML")
