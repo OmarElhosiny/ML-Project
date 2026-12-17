@@ -106,6 +106,24 @@ def confusion_matrices():
     return matrices
 
 
+def final_selection_row(task):
+    """The final model chosen by `finalize` for one task, or None."""
+    selection = read_table("final_model_selection.csv")
+    if selection is None:
+        return None
+    rows = selection[(selection["task"] == task) & (selection["selected"])]
+    return None if rows.empty else rows.iloc[0]
+
+
+def final_test_row(task):
+    """Test-set result of the final model for one task, or None if not run yet."""
+    results = read_table("final_test_results.csv")
+    if results is None:
+        return None
+    rows = results[results["task"] == task]
+    return None if rows.empty else rows.iloc[0]
+
+
 @st.cache_data(show_spinner="Loading dataset...")
 def load_raw():
     return pd.read_csv(RAW_DATA_PATH)
@@ -201,6 +219,10 @@ def page_models():
 
     st.subheader("Train models")
     task = st.selectbox("Task", ["all", "regression", "classification"])
+    st.caption(
+        "This trains the baseline models only. Tuning and the final model selection run "
+        "from the command line: `python main.py finalize` saves `final_regressor` and `final_classifier`."
+    )
     if st.button("Train and save models", type="primary"):
         with st.spinner("Training... this can take a few minutes."):
             result = subprocess.run(
@@ -271,6 +293,36 @@ def page_comparison():
         fig.tight_layout()
         st.pyplot(fig)
         plt.close(fig)
+
+    show_final_models()
+
+
+def show_final_models():
+    """Final model per task (from finalize) and its test-set result, once it exists."""
+    st.subheader("Final models")
+    selection = read_table("final_model_selection.csv")
+    if selection is None:
+        st.info("No final models yet. Run `python main.py finalize`.")
+        return
+    st.caption(
+        "Chosen by `python main.py finalize`: the best tuned model per task by 5-fold CV "
+        "on the development set (RMSE for ADR, F1 for cancellation)."
+    )
+    table = selection.assign(model=selection["model"].map(nice_model_name))
+    cols = ["task", "rank", "model", "selection_metric", "cv_mean", "cv_std", "selected"]
+    st.dataframe(table[cols].round(4), hide_index=True)
+
+    test = read_table("final_test_results.csv")
+    if test is None:
+        st.info("Test-set results will appear here after the one-time `python main.py evaluate --confirm`.")
+        return
+    st.markdown("**Final models on the untouched test set**")
+    test = test.assign(model=test["model"].map(nice_model_name))
+    st.dataframe(test.round(4), hide_index=True)
+    matrix = read_table("final_test_confusion_matrix.csv")
+    if matrix is not None:
+        st.caption("Test-set confusion matrix of the final classifier")
+        st.dataframe(matrix, hide_index=True)
 
 
 def page_tuning():
@@ -387,7 +439,19 @@ def show_model_info(task, model_name):
     """Validation metrics of the selected model, when its table exists."""
     prefix = model_name.split("_")[0]
     if prefix == "final":
-        st.caption("Final model: the best tuned model by 5-fold CV on the development set, chosen by `python main.py finalize`.")
+        row = final_selection_row(task)
+        if row is None:
+            st.caption("Final model chosen by `python main.py finalize`.")
+            return
+        st.caption(
+            f"Final model: {nice_model_name(row['model'])} (tuned), chosen by `python main.py finalize`. "
+            f"5-fold CV {row['selection_metric']} on the development set: "
+            f"{row['cv_mean']:.4f} ± {row['cv_std']:.4f}."
+        )
+        test = final_test_row(task)
+        if test is not None:
+            st.caption("Test-set results of this model")
+            st.dataframe(test.to_frame().T, hide_index=True)
         return
     table = read_table(f"{prefix}_{task}_baseline.csv")
     if table is not None:
@@ -563,6 +627,38 @@ def page_clustering():
 
 
 # ======================================================================
+# Dimensionality reduction
+# ======================================================================
+
+def page_dimred():
+    st.title(" Dimensionality reduction")
+    st.caption(
+        "PCA and LDA experiments on the cancellation task, evaluated on the validation set. "
+        "Produced by `python main.py dimred`."
+    )
+    tab_pca, tab_lda = st.tabs(["PCA", "Original vs PCA vs LDA"])
+
+    with tab_pca:
+        thresholds = read_table("pca_variance_thresholds.csv")
+        if thresholds is not None:
+            st.markdown("**Components needed for each share of explained variance**")
+            st.dataframe(thresholds, hide_index=True)
+        show_figure("pca_explained_variance.png", "Explained variance by component")
+        comparison = read_table("pca_model_comparison.csv")
+        if comparison is not None:
+            st.markdown("**Original features vs PCA**")
+            st.dataframe(comparison.round(4), hide_index=True)
+        show_figure("pca_model_comparison.png", "Original features vs PCA")
+
+    with tab_lda:
+        comparison = read_table("original_pca_lda_comparison.csv")
+        if comparison is not None:
+            st.dataframe(comparison.round(4), hide_index=True)
+        show_figure("lda_class_separation.png", "Validation bookings on the LDA component")
+        show_figure("original_vs_pca_vs_lda.png", "Original vs PCA vs LDA")
+
+
+# ======================================================================
 # Navigation
 # ======================================================================
 
@@ -574,6 +670,7 @@ PAGES = {
     "Predict ADR": page_predict_adr,
     "Predict cancellation": page_predict_cancellation,
     "Clustering": page_clustering,
+    "Dimensionality reduction": page_dimred,
 }
 
 st.sidebar.title("City Hotel ML")
