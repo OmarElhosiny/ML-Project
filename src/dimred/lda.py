@@ -1,23 +1,9 @@
-"""LDA dimensionality reduction and Original vs PCA vs LDA comparison.
-
-Covers CSE382 Section 9 (LDA):
-- Applies Linear Discriminant Analysis (LDA) to the binary classification task
-  (IsCanceled), fitted strictly on training data inside a scikit-learn Pipeline.
-- Because IsCanceled has 2 classes, LDA yields min(n_classes - 1, d) = 1
-  linear discriminant axis (LD1) maximizing between-class separation.
-- Compares Original features, PCA features (95% variance), and LDA features
-  (1 component) across Logistic Regression, Random Forest, and XGBoost.
-- Plots validation class separation along LD1 and saves the fitted LDA
-  transformation pipeline as a reusable artifact.
-
-Run from project root:
-    python -m src.dimred.lda
-"""
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from sklearn.discriminant_analysis import LinearDiscriminantAnalysis
 from sklearn.pipeline import Pipeline
+
 
 from src.dimred.pca import (
     PCA_VARIANCE_THRESHOLD,

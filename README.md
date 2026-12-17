@@ -20,7 +20,7 @@ booking is created. See [`reports/leakage_audit.md`](reports/leakage_audit.md).
 | Reem            | [@reemelgahawy088-cyber](https://github.com/reemelgahawy088-cyber) | Data loading, data-cleaning audit, EDA and figures, K-Means baseline (K = 6)   |
 | Youssef         | [@mdlvkopwefvmwkop](https://github.com/mdlvkopwefvmwkop)           | XGBoost regression and classification baselines, feature-set experiments       |
 | Fatma Osama     | [@fatma-osama11](https://github.com/fatma-osama11)                 | Shared clustering features and evaluation, leakage audit                       |
-| Omar Elhosiny   | [@OmarElhosiny](https://github.com/OmarElhosiny)                   | <contribution>                                                                 |
+| Omar Elhosiny   | [@OmarElhosiny](https://github.com/OmarElhosiny)                   | PCA & LDA dimensionality reduction, Agglomerative clustering, dendrogram, and cluster plots 
 
 ## Setup
 

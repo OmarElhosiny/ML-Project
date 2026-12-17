@@ -1,17 +1,5 @@
-"""PCA dimensionality reduction analysis and supervised model comparison.
-
-Covers CSE382 Section 9 (PCA):
-- Fits PCA strictly on training data inside a scikit-learn Pipeline (no leakage).
-- Reports explained variance, cumulative variance, and component-count thresholds
-  (80%, 90%, 95%, 99%) with plots to justify retaining 95% variance.
-- Compares three supervised classification models (Logistic Regression, Random
-  Forest, XGBoost) with and without PCA on the shared Set A validation split.
-- Saves the fitted PCA transformation pipeline as a reusable artifact.
-
-Run from project root:
-    python -m src.dimred.pca
-"""
 import time
+
 
 import matplotlib.pyplot as plt
 import numpy as np
