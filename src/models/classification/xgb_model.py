@@ -2,7 +2,6 @@ import json
 from time import perf_counter
 
 import pandas as pd
-from sklearn.base import clone
 from sklearn.metrics import (
     accuracy_score,
     precision_score,
@@ -10,12 +9,11 @@ from sklearn.metrics import (
     f1_score,
     roc_auc_score,
     confusion_matrix,
-    make_scorer,
 )
 from sklearn.model_selection import (
     train_test_split,
     StratifiedKFold,
-    cross_validate,
+    cross_val_score,
 )
 from sklearn.pipeline import Pipeline
 from xgboost import XGBClassifier
@@ -137,28 +135,16 @@ def tune_xgb_classification(config):
         random_state=config["random_state"],
     )
 
-    scoring = {
-        "F1": make_scorer(f1_score, zero_division=0),
-        "Accuracy": "accuracy",
-        "Precision": make_scorer(
-            precision_score, zero_division=0
-        ),
-        "Recall": make_scorer(
-            recall_score, zero_division=0
-        ),
-        "ROC_AUC": "roc_auc",
-    }
-
-    print("Evaluating baseline with stratified CV...")
+    print("Evaluating baseline with cross_val_score...")
 
     started = perf_counter()
 
-    baseline_cv = cross_validate(
+    baseline_scores = cross_val_score(
         pipeline,
         X_dev,
         y_dev,
         cv=cv,
-        scoring=scoring,
+        scoring="f1",
         n_jobs=1,
         error_score="raise",
     )
@@ -188,89 +174,64 @@ def tune_xgb_classification(config):
         n_iter=40,
     )
 
-    print("\nCalculating CV metrics for the selected configuration...")
+    baseline_row = {
+        "model": "XGBoost Classifier",
+        "task": "classification",
+        "configuration": "baseline",
+        "feature_set": "A",
+        "features": X.shape[1],
+        "evaluation_set": "cv",
+        "protocol_id": "dev_cv5",
+        "selection_metric": "F1",
+        "split_strategy": "stratified",
+        "cv_folds": config["cv_folds"],
+        "random_state": config["random_state"],
+        "development_rows": len(X_dev),
+        "cv_mean": baseline_scores.mean(),
+        "cv_std": baseline_scores.std(),
+        "search_seconds": 0.0,
+        "parameters": json.dumps(
+            pipeline.named_steps["classifier"].get_params(),
+            default=str,
+            sort_keys=True,
+        ),
+    }
 
-    started = perf_counter()
+    tuned_row = baseline_row.copy()
+    tuned_row.update({
+        "configuration": "tuned",
+        "cv_mean": float(summary.iloc[0]["cv_mean"]),
+        "cv_std": float(summary.iloc[0]["cv_std"]),
+        "search_seconds": float(
+            summary.iloc[0]["search_seconds"]
+        ),
+        "parameters": json.dumps(
+            best_model.named_steps["classifier"].get_params(),
+            default=str,
+            sort_keys=True,
+        ),
+    })
 
-    tuned_cv = cross_validate(
-        clone(best_model),
-        X_dev,
-        y_dev,
-        cv=cv,
-        scoring=scoring,
-        n_jobs=1,
-        error_score="raise",
-    )
-
-    tuned_seconds = perf_counter() - started
-
-    rows = []
-
-    experiments = [
-        ("baseline", baseline_cv, baseline_seconds, pipeline),
-        ("tuned", tuned_cv, tuned_seconds, best_model),
-    ]
-
-    for configuration, scores, seconds, estimator in experiments:
-        row = {
-            "model": "XGBoost Classifier",
-            "task": "classification",
-            "configuration": configuration,
-            "feature_set": "A",
-            "features": X.shape[1],
-            "evaluation_set": "cv",
-            "protocol_id": "dev_cv5",
-            "selection_metric": "F1",
-            "split_strategy": "stratified",
-            "cv_folds": config["cv_folds"],
-            "random_state": config["random_state"],
-            "development_rows": len(X_dev),
-            "cv_mean": scores["test_F1"].mean(),
-            "cv_std": scores["test_F1"].std(),
-            "cv_evaluation_seconds": seconds,
-            "mean_fold_fit_seconds": scores["fit_time"].mean(),
-            "search_seconds": (
-                float(summary.iloc[0]["search_seconds"])
-                if configuration == "tuned"
-                else 0.0
-            ),
-            "parameters": json.dumps(
-                estimator.named_steps["classifier"].get_params(),
-                default=str,
-                sort_keys=True,
-            ),
-        }
-
-        for metric in scoring:
-            row[f"{metric}_cv_mean"] = (
-                scores[f"test_{metric}"].mean()
-            )
-
-        rows.append(row)
-
-    comparison = pd.DataFrame(rows)
+    comparison = pd.DataFrame([baseline_row, tuned_row])
 
     output_dir = PROJECT_ROOT / config["tables_dir"]
     output_dir.mkdir(parents=True, exist_ok=True)
 
     output_path = (
-        output_dir / "xgb_classification_baseline_vs_tuned.csv"
+        output_dir
+        / "xgb_classification_baseline_vs_tuned_score.csv"
     )
 
     comparison.to_csv(output_path, index=False)
 
-    columns = [
-        "configuration",
-        "cv_mean",
-        "cv_std",
-        "Accuracy_cv_mean",
-        "Precision_cv_mean",
-        "Recall_cv_mean",
-        "ROC_AUC_cv_mean",
-    ]
-
+    print(
+        f"\nBaseline CV evaluation time: "
+        f"{baseline_seconds:.2f} seconds"
+    )
     print("\nBaseline vs Tuned:")
     print("cv_mean and cv_std refer to F1.")
+
+    columns = ["configuration", "cv_mean", "cv_std"]
     print(comparison[columns].round(4).to_string(index=False))
     print(f"\nSaved: {output_path}")
 

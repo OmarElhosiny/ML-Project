@@ -2,12 +2,14 @@ import json
 from time import perf_counter
 
 import pandas as pd
-
-from sklearn.base import clone
-from sklearn.metrics import mean_absolute_error, mean_squared_error, r2_score
+from sklearn.metrics import (
+    mean_absolute_error,
+    mean_squared_error,
+    r2_score,
+)
 from sklearn.model_selection import (
     KFold,
-    cross_validate,
+    cross_val_score,
     train_test_split,
 )
 from sklearn.pipeline import Pipeline
@@ -104,30 +106,22 @@ def tune_xgb_regression(config):
         random_state=config["random_state"],
     )
 
-    scoring = {
-        "RMSE": "neg_root_mean_squared_error",
-        "MAE": "neg_mean_absolute_error",
-        "R2": "r2",
-    }
-
-    print(
-        f"Evaluating baseline with "
-        f"{config['cv_folds']}-fold CV..."
-    )
+    print("Evaluating baseline with cross_val_score...")
 
     started = perf_counter()
 
-    baseline_cv = cross_validate(
+    baseline_scores = cross_val_score(
         pipeline,
         X_dev,
         y_dev,
         cv=cv,
-        scoring=scoring,
+        scoring="neg_root_mean_squared_error",
         n_jobs=1,
         error_score="raise",
     )
 
     baseline_seconds = perf_counter() - started
+    baseline_scores = -baseline_scores
 
     search_space = {
         "regressor__n_estimators": [400, 600, 800],
@@ -139,7 +133,7 @@ def tune_xgb_regression(config):
         "regressor__reg_lambda": [1, 5, 10],
     }
 
-    best_model, tuning_summary = tune_model(
+    best_model, summary = tune_model(
         pipeline=pipeline,
         param_distributions=search_space,
         X_dev=X_dev,
@@ -151,91 +145,64 @@ def tune_xgb_regression(config):
         n_iter=40,
     )
 
-    print("\nCalculating CV metrics for the selected configuration...")
-
-    started = perf_counter()
-
-    tuned_cv = cross_validate(
-        clone(best_model),
-        X_dev,
-        y_dev,
-        cv=cv,
-        scoring=scoring,
-        n_jobs=1,
-        error_score="raise",
-    )
-
-    tuned_seconds = perf_counter() - started
-
-    rows = []
-
-    experiments = [
-        ("baseline", baseline_cv, baseline_seconds),
-        ("tuned", tuned_cv, tuned_seconds),
-    ]
-
-    for configuration, scores, cv_seconds in experiments:
-        rows.append({
-            "model": "XGBoost Regressor",
-            "task": "regression",
-            "configuration": configuration,
-            "feature_set": "A",
-            "features": X.shape[1],
-            "evaluation_set": "cv",
-            "protocol_id": "dev_cv5",
-            "selection_metric": "RMSE",
-            "cv_folds": config["cv_folds"],
-            "random_state": config["random_state"],
-            "development_rows": len(X_dev),
-            "cv_mean": -scores["test_RMSE"].mean(),
-            "cv_std": scores["test_RMSE"].std(),
-            "MAE_cv_mean": -scores["test_MAE"].mean(),
-            "R2_cv_mean": scores["test_R2"].mean(),
-            "cv_evaluation_seconds": cv_seconds,
-            "mean_fold_fit_seconds": scores["fit_time"].mean(),
-        })
-
-    comparison = pd.DataFrame(rows)
-
-    comparison["search_seconds"] = [
-        0.0,
-        tuning_summary.iloc[0]["search_seconds"],
-    ]
-
-    comparison["parameters"] = [
-        json.dumps(
+    baseline_row = {
+        "model": "XGBoost Regressor",
+        "task": "regression",
+        "configuration": "baseline",
+        "feature_set": "A",
+        "features": X.shape[1],
+        "evaluation_set": "cv",
+        "protocol_id": "dev_cv5",
+        "selection_metric": "RMSE",
+        "cv_folds": config["cv_folds"],
+        "random_state": config["random_state"],
+        "development_rows": len(X_dev),
+        "cv_mean": baseline_scores.mean(),
+        "cv_std": baseline_scores.std(),
+        "search_seconds": 0.0,
+        "parameters": json.dumps(
             pipeline.named_steps["regressor"].get_params(),
             default=str,
             sort_keys=True,
         ),
-        json.dumps(
+    }
+
+    tuned_row = baseline_row.copy()
+    tuned_row.update({
+        "configuration": "tuned",
+        "cv_mean": float(summary.iloc[0]["cv_mean"]),
+        "cv_std": float(summary.iloc[0]["cv_std"]),
+        "search_seconds": float(
+            summary.iloc[0]["search_seconds"]
+        ),
+        "parameters": json.dumps(
             best_model.named_steps["regressor"].get_params(),
             default=str,
             sort_keys=True,
         ),
-    ]
+    })
+
+    comparison = pd.DataFrame([baseline_row, tuned_row])
 
     output_dir = PROJECT_ROOT / config["tables_dir"]
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    comparison_path = (
-        output_dir / "xgb_regression_baseline_vs_tuned.csv"
+    output_path = (
+        output_dir / "xgb_regression_baseline_vs_tuned_score.csv"
     )
 
-    comparison.to_csv(comparison_path, index=False)
+    comparison.to_csv(output_path, index=False)
 
-    columns = [
-        "configuration",
-        "cv_mean",
-        "cv_std",
-        "MAE_cv_mean",
-        "R2_cv_mean",
-    ]
-
+    print(
+        f"\nBaseline CV evaluation time: "
+        f"{baseline_seconds:.2f} seconds"
+    )
     print("\nBaseline vs Tuned:")
     print("cv_mean and cv_std refer to RMSE.")
+
+    columns = ["configuration", "cv_mean", "cv_std"]
     print(comparison[columns].round(4).to_string(index=False))
-    print(f"\nSaved: {comparison_path}")
+    print(f"\nSaved: {output_path}")
 
     save_model(best_model, "xgb_regression_tuned", config)
 
