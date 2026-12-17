@@ -1,0 +1,3 @@
+model,configuration,alpha,cv_mean,cv_std,cv_evaluation_seconds,task,protocol_id,evaluation_set,selection_metric,cv_folds,random_state
+Ridge Regression,baseline,1.0,20.35649318809509,0.32948903914422806,1.4663073000265285,regression,dev_cv5,cv,RMSE,5,42
+Ridge Regression,tuned,1.0,20.35649318809509,0.32948903914422806,,regression,dev_cv5,cv,RMSE,5,42

@@ -1,10 +1,7 @@
-"""Linear Regression baseline for predicting booking ADR."""
-
 import pandas as pd
 from sklearn.linear_model import LinearRegression
 from sklearn.model_selection import train_test_split
 from sklearn.pipeline import Pipeline
-
 from src.data.load import load_raw_data
 from src.evaluation.metrics import calculate_metrics
 from src.features.feature_selection import SET_A_FEATURES
@@ -19,7 +16,6 @@ def train_linear_regression(config):
     X = df[SET_A_FEATURES].copy()
     y = df["ADR"].copy()
 
-    # Reserve the final test set; evaluate the baseline on validation only.
     X_dev, _, y_dev, _ = split_data(X, y)
     X_train, X_val, y_train, y_val = train_test_split(
         X_dev, y_dev, test_size=0.25, random_state=config["random_state"],

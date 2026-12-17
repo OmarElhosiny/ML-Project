@@ -1,0 +1,2 @@
+model,task,configuration,evaluation_set,protocol_id,selection_metric,cv_mean,cv_std,cv_folds,random_state,requested_iterations,evaluated_candidates,search_seconds,best_refit_seconds,best_params,search_space
+logistic,classification,tuned,cv,dev_cv5,F1,0.6021628920701526,0.0020430439523285264,5,42,18,18,27.460467700002482,0.20561528205871582,"{""classifier__C"": 0.05, ""classifier__class_weight"": ""balanced""}","{""classifier__C"": [0.01, 0.03, 0.05, 0.1, 0.2, 0.3, 1, 10, 100], ""classifier__class_weight"": [null, ""balanced""]}"

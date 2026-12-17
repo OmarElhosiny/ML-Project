@@ -1,0 +1,3 @@
+model,configuration,cv_mean,cv_std,cv_evaluation_seconds,task,protocol_id,evaluation_set,selection_metric,cv_folds,random_state
+Logistic Regression,baseline,0.4515950395647149,0.005707285497277444,1.8362317999999505,classification,dev_cv5,cv,F1,5,42
+Logistic Regression,tuned,0.6021628920701526,0.0020430439523285264,,classification,dev_cv5,cv,F1,5,42

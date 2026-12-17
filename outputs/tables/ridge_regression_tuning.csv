@@ -1,0 +1,2 @@
+model,task,configuration,evaluation_set,protocol_id,selection_metric,cv_mean,cv_std,cv_folds,random_state,requested_iterations,evaluated_candidates,search_seconds,best_refit_seconds,best_params,search_space
+ridge,regression,tuned,cv,dev_cv5,RMSE,20.35649318809509,0.32948903914422806,5,42,5,5,6.200872299959883,0.3228611946105957,"{""regressor__alpha"": 1}","{""regressor__alpha"": [0.01, 0.1, 1, 10, 100]}"

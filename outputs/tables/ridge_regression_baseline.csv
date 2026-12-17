@@ -1,0 +1,2 @@
+model,configuration,alpha,feature_set,features,evaluation_set,random_state,training_rows,validation_rows,MAE,RMSE,R2
+Ridge Regression,untuned,1.0,A,21,validation,42,31392,10464,14.25589173264178,19.960979329065857,0.7466679422676921
