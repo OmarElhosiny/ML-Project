@@ -14,6 +14,8 @@ import joblib
 
 
 def prepare_kmeans_data(feature_set="experiment3"):
+
+    # Use the shared preparation pipeline for the final feature set
     if feature_set == "experiment3":
         X_scaled, scaler, df = prepare_clustering_matrix()
         features = CLUSTERING_FEATURES
@@ -23,6 +25,7 @@ def prepare_kmeans_data(feature_set="experiment3"):
 
         df["TotalGuests"] = df["Adults"] + df["Children"] + df["Babies"]
 
+        # Experiment 1: use seven original numerical features
         if feature_set == "baseline":
             features = [
                 "LeadTime",
@@ -33,6 +36,7 @@ def prepare_kmeans_data(feature_set="experiment3"):
                 "StaysInWeekendNights",
                 "StaysInWeekNights"
             ]
+        # Experiment 2: combine guest counts and stay duration    
         elif feature_set == "experiment2":
             features = [
                 "LeadTime",
@@ -66,25 +70,37 @@ def prepare_kmeans_data(feature_set="experiment3"):
 
 
 def run_Kmeans(feature_set="experiment3", k=3):
+
+    # Prepare and standardize the selected feature set
     X_scaled = prepare_kmeans_data(feature_set)
+    # n_init runs K-Means 10 times and selects the lowest-inertia solution
     model = KMeans(n_clusters=k, random_state=42, n_init=10)
+    # Train the model and assign each booking to a cluster
     labels = model.fit_predict(X_scaled)
 
+    # Display the number of clusters
     print("\nKmeans Clustering:")
     print("\nNo. of clustering:", model.n_clusters)
+
+    # Count the number of bookings assigned to each cluster
     for i in range(model.n_clusters):
         print(f"Clusters {i}: {(labels == i).sum()} bookings")
+
+    # Return the trained model and cluster assignments
     return model, labels
 
 
 def elbow_method(feature_set="experiment3"):
     X_scaled = prepare_kmeans_data(feature_set)
     inertia_values = []
+    # Test K values from 1 to 8
     k_values = range(1, 9)
 
+    # Train a separate K-Means model for each K value
     for k in k_values:
         model = KMeans(n_clusters=k, random_state=42, n_init=10)
         model.fit(X_scaled)
+        # Store the within-cluster sum of squared distances
         inertia_values.append(model.inertia_)
         print(f"K = {k}, Inertia = {model.inertia_:.2f}")
 
@@ -104,6 +120,7 @@ def elbow_method(feature_set="experiment3"):
 def silhouette_method(feature_set="experiment3"):
     X_scaled = prepare_kmeans_data(feature_set)
 
+    # Silhouette Score requires at least two clusters
     for k in range(2, 9):
         model = KMeans(n_clusters=k, random_state=42, n_init=10)
         labels = model.fit_predict(X_scaled)
@@ -111,6 +128,7 @@ def silhouette_method(feature_set="experiment3"):
         metrics = evaluate_clustering(X_scaled, labels)
         score = metrics["silhouette"]
 
+        # Display the score for each number of clusters
         print(f"K = {k}, Silhouette Score = {score:.4f}")
 
 
@@ -126,6 +144,7 @@ def evaluate_kmeans(feature_set="experiment3"):
         sil = metrics["silhouette"]
         dbi = metrics["davies_bouldin"]
 
+        # Display evaluation results for the current K value
         print(f"K = {k}, Silhouette = {sil:.4f}, Davies-Bouldin = {dbi:.4f}")
 
         results.append({
@@ -147,6 +166,7 @@ def evaluate_kmeans(feature_set="experiment3"):
     return results_df
 
 
+# to analyze each cluster to a meaningful customer profiles
 def analyze_clusters(k=2, feature_set="experiment3"):
     if feature_set == "experiment3":
         X_scaled, scaler, df = prepare_clustering_matrix()
@@ -185,6 +205,7 @@ def analyze_clusters(k=2, feature_set="experiment3"):
         profiles.insert(0, "Bookings", counts)
         profiles.insert(1, "Percentage", counts / len(df) * 100)
 
+        # Assign meaningful names based on cluster characteristics
         cluster_names = {
             0: "Standard Short-Stay Guests",
             1: "Long-Stay Guests",
@@ -194,6 +215,7 @@ def analyze_clusters(k=2, feature_set="experiment3"):
             5: "Premium-Rate Guests"
         }
 
+        # Map each cluster ID to its corresponding profile name
         profiles["Cluster_Profile"] = profiles.index.map(cluster_names)
 
         output_dir = Path("outputs/tables")
@@ -217,6 +239,7 @@ def check_kmeans_stability():
     model = KMeans(n_clusters=6, random_state=42, n_init=10)
     original_labels = model.fit_predict(X_scaled)
 
+    # Test clustering stability using different random seeds
     for seed in [10, 20, 30, 50]:
         model = KMeans(n_clusters=6, random_state=seed, n_init=10)
         labels = model.fit_predict(X_scaled)
@@ -230,8 +253,11 @@ def visualize_clusters(k=6, feature_set="experiment3"):
 
     plt.figure(figsize=(9, 6))
 
+    # Plot each cluster separately using a different color
     for i in range(k):
         cluster_data = df[df["Cluster"] == i]
+        # Visualize clusters using LeadTime and ADR
+        # Small and transparent markers reduce visual overlap
         plt.scatter(
             cluster_data["LeadTime"],
             cluster_data["ADR"],
@@ -251,7 +277,7 @@ def visualize_clusters(k=6, feature_set="experiment3"):
     plt.savefig(f"outputs/figures/kmeans_clusters_{feature_set}_k{k}.png")
     plt.close()
 
-
+# to not retrain the model
 def save_final_kmeans():
     X_scaled, scaler, df = prepare_clustering_matrix()
     features = CLUSTERING_FEATURES
@@ -263,8 +289,11 @@ def save_final_kmeans():
 
     Path("artifacts").mkdir(parents=True, exist_ok=True)
 
+    # Save the trained model for future predictions
     joblib.dump(model, "artifacts/kmeans_model.joblib")
+    # Save the fitted scaler to ensure consistent preprocessing
     joblib.dump(scaler, "artifacts/kmeans_scaler.joblib")
+    # Save the selected feature names and their order
     joblib.dump(features, "artifacts/kmeans_features.joblib")
 
     print("\nFinal K-Means Model Saved Successfully!")
@@ -276,6 +305,7 @@ def save_final_kmeans():
         print(f"Cluster {i}: {(labels == i).sum()} bookings")
 
 
+# test the previous saved function
 def test_saved_kmeans():
     model = joblib.load("artifacts/kmeans_model.joblib")
     scaler = joblib.load("artifacts/kmeans_scaler.joblib")
@@ -305,6 +335,7 @@ def compare_baseline_optimized():
 
     comparison = results[results["K"].isin([3, 6])].copy()
 
+    # Assign meaningful names to the selected configurations
     comparison.insert(
         0, "Model",
         comparison["K"].map({
