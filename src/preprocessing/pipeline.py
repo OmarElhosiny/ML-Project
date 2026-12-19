@@ -4,8 +4,10 @@ from src.data.load import load_raw_data
 
 
 def clean_data(df, task="shared"):
+    # Create a copy to avoid modifying the original dataset
     df = df.copy()
 
+    # Remove leading and trailing whitespace from text columns
     for col in df.select_dtypes(include=["object", "string"]).columns:
         df[col] = df[col].str.strip()
 
@@ -18,7 +20,7 @@ def clean_data(df, task="shared"):
         "nan": "NoAgent"
     })
 
-    
+    # Calculate the total number of guests per booking
     guests = df["Adults"] + df["Children"] + df["Babies"]
     df = df[guests > 0]
 
@@ -29,9 +31,11 @@ def clean_data(df, task="shared"):
     print("Zero-night bookings removed:", zero_nights)
 
     df = df[nights > 0]
-    
+
+    # Remove duplicate rows and reset the index without keeping the old index
     df = df.drop_duplicates().reset_index(drop=True)
 
+    # Apply additional ADR filtering for the regression task
     if task == "regression":
         bad_adr = (df["ADR"] <= 0) | (df["ADR"] > 1000)
 
@@ -39,6 +43,7 @@ def clean_data(df, task="shared"):
 
         df = df[~bad_adr].reset_index(drop=True)
 
+    # Reject unsupported machine learning task names
     elif task not in ("shared", "classification", "clustering"):
         raise ValueError("Invalid task")
 
