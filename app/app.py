@@ -80,7 +80,10 @@ def baseline_tables(task):
 
 def baseline_vs_tuned_tables(task):
     """Baseline vs tuned CV results of every tuned model for one task."""
-    tables = [pd.read_csv(p) for p in sorted(TABLES_DIR.glob(f"*_{task}_baseline_vs_tuned.csv"))]
+    rename = {"cv_RMSE_mean": "cv_mean", "cv_RMSE_std": "cv_std",
+              "cv_F1_mean": "cv_mean", "cv_F1_std": "cv_std"}
+    tables = [pd.read_csv(p).rename(columns=rename)
+              for p in sorted(TABLES_DIR.glob(f"*_{task}_baseline_vs_tuned.csv"))]
     return pd.concat(tables, ignore_index=True) if tables else None
 
 
